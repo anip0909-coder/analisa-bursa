@@ -45,6 +45,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 [hidden]{display:none!important}
 .tabs{display:flex;gap:8px}.tabs button{flex:1}
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.buy{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}.buy>*{min-width:0}
 details summary{cursor:pointer;font-weight:600}
 </style>
 
@@ -165,17 +166,24 @@ details summary{cursor:pointer;font-weight:600}
   <h2>Saham yang sudah dibeli</h2>
   <div class="grid">
     <label>Nama saham<input id="s_nama" placeholder="cth: saham anda"></label>
-    <label>Harga beli seunit (RM)<input id="s_buy" type="number" min="0" step="0.005" inputmode="decimal"></label>
-    <label>Bilangan lot (1 lot = 100 unit)<input id="s_lot" type="number" min="1" step="1" inputmode="numeric"></label>
     <label>Harga semasa (RM)<input id="s_now" type="number" min="0" step="0.005" inputmode="decimal"></label>
     <label>Stop loss (RM, pilihan)<input id="s_stop" type="number" min="0" step="0.005" inputmode="decimal"></label>
     <label>Sasaran jual (RM, pilihan)<input id="s_tp" type="number" min="0" step="0.005" inputmode="decimal"></label>
   </div>
+  <h3>Senarai belian</h3>
+  <div id="s_buys" class="stack" style="gap:8px"></div>
+  <button type="button" id="s_add" style="align-self:flex-start">+ Tambah belian</button>
+  <p id="s_avg" style="font-weight:600"></p>
+  <h3>Jualan sebahagian (jika ada)</h3>
+  <div id="s_sells" class="stack" style="gap:8px"></div>
+  <button type="button" id="s_addsell" style="align-self:flex-start">+ Tambah jualan</button>
+  <p id="s_rem" style="font-weight:600"></p>
   <p class="mut" id="s_src"></p>
 </section>
 <section>
-  <h2>Kalau jual pada harga semasa</h2>
+  <h2 id="s_h">Kalau jual pada harga semasa</h2>
   <p class="verdict" id="s_result"></p>
+  <p id="s_split"></p>
   <div class="grid">
     <div><span class="mut">Jumlah dibayar (termasuk fee)</span><div class="num" id="s_paid"></div></div>
     <div><span class="mut">Terima selepas jual</span><div class="num" id="s_get"></div></div>
@@ -452,45 +460,71 @@ function sizing(P,modal,riskPct,cost){
   return {lots,budget,value:lots*100*P.entry,loss:lots?loss(lots*100):0,one:loss(100)};
 }
 
-function position(buy,q,sell,cost){
-  const bv=buy*q,sv=sell*q,paid=bv+cost(bv),get=sv-cost(sv),net=get-paid;
-  return {paid,get,net,pct:net/paid*100,fee:cost(bv)+cost(sv)};
+// buys, sells = [[harga, unit], ...]; setiap belian dan jualan ialah satu order.
+// Baki unit dianggap dijual serentak pada harga "sell". Kos seunit ikut kaedah purata.
+function position(buys,sells,sell,cost){
+  let value=0,q=0,buyFee=0,sq=0,got=0,sellFee=0;
+  for(const [p,n] of buys){value+=p*n;q+=n;buyFee+=cost(p*n)}
+  for(const [p,n] of sells){sq+=n;got+=p*n-cost(p*n);sellFee+=cost(p*n)}
+  const rem=q-sq,last=rem>0?rem*sell:0,lastFee=rem>0?cost(last):0;
+  const paid=value+buyFee,get=got+last-lastFee,net=get-paid,done=got-paid*sq/q;
+  return {q,sq,rem,avg:value/q,paid,got,get,net,done,open:net-done,pct:net/paid*100,fee:buyFee+sellFee+lastFee};
 }
-function breakeven(buy,q,cost){
-  let p=buy;
+function breakeven(buys,sells,cost){
+  let p=0.005;
   for(let k=0;k<20000;k++){
-    if(position(buy,q,p,cost).net>=-1e-9)return p;
+    if(position(buys,sells,p,cost).net>=-1e-9)return p;
     const t=tickSize(p+1e-9);p=Math.round((Math.floor(p/t+1e-6)+1)*t*1000)/1000;
   }
   return null;
 }
+function addBuy(price='',lot='',box='s_buys',label='Harga beli seunit (RM)'){
+  const row=document.createElement('div');row.className='buy';
+  row.innerHTML='<label>'+label+'<input class="bp" type="number" min="0" step="0.005" inputmode="decimal"></label><label>Bilangan lot<input class="bl" type="number" min="1" step="1" inputmode="numeric"></label><button type="button" class="bx">Buang</button>';
+  row.querySelector('.bp').value=price;row.querySelector('.bl').value=lot;
+  $(box).appendChild(row);
+}
+const addSell=(p='',l='')=>addBuy(p,l,'s_sells','Harga jual seunit (RM)');
+const buyRows=(box='s_buys')=>[...$(box).children].map(r=>[r.querySelector('.bp').value,r.querySelector('.bl').value]);
 const px=p=>'RM'+(Math.abs(p*100-Math.round(p*100))<1e-6?p.toFixed(2):p.toFixed(3));
 const money=v=>(v>0.005?'+':v<-0.005?'-':'')+'RM'+Math.abs(v).toFixed(2);
 const tone=v=>v>0.005?'up':v<-0.005?'dn':'warn';
 function sim(resetSlider){
   const val=id=>{const v=parseFloat($(id).value);return v>0?v:null};
-  const uBuy=val('s_buy'),uLot=val('s_lot'),example=!uBuy||!uLot;
-  const buy=example?1:uBuy,q=(example?5:Math.floor(uLot)||1)*100;
+  const rows0=buyRows(),valid=rows0.map(([p,l])=>[parseFloat(p),Math.floor(+l)*100]).filter(([p,n])=>p>0&&n>0);
+  const example=!valid.length,buys=example?[[1,500],[1.1,500]]:valid;
+  const info=position(buys,[],buys[0][0],()=>0),buy=info.avg,q=info.q;
+  // jualan yang melebihi pegangan dipotong
+  const rowsS=buyRows('s_sells'),sells=[];let left=q,over=false;
+  for(const [p,l] of rowsS){const pr=parseFloat(p),n=Math.floor(+l)*100;if(!(pr>0&&n>0))continue;if(n>left)over=true;const m=Math.min(n,left);if(m>0){sells.push([pr,m]);left-=m}}
   const real=B&&!isDemo,last=real?B[B.length-1]:null;
-  const now=val('s_now')??(example?1.05:last?last.c:buy);
+  const now=val('s_now')??(example?1.15:last?last.c:buys[buys.length-1][0]);
+  const skipped=[...rows0,...rowsS].filter(([p,l])=>(p||l)&&!(parseFloat(p)>0&&Math.floor(+l)>0)).length;
   const stop=val('s_stop'),tp=val('s_tp');
   const cp=$('s_promo').value==='1'?0:Math.max(0,+$('s_comm').value||0),pf=Math.max(0,+$('s_plat').value||0),cost=v=>moomoo(v,cp,pf).total;
-  $('s_src').textContent=example?'CONTOH: 5 lot dibeli pada RM1.00. Isi harga beli dan bilangan lot anda untuk kiraan sebenar.'
-    :val('s_now')?'':last?`Harga semasa diambil daripada data di tab Analisis (${$('nama').value||'tanpa nama'}, ${fmtD(last.t)}). Pastikan saham yang sama, atau isi sendiri.`:'Harga semasa belum diisi, jadi dianggap sama dengan harga beli.';
-  const r=position(buy,q,now,cost);
+  const avg='RM'+buy.toFixed(4).replace(/0{1,2}$/,'');
+  $('s_avg').textContent=`${example?'Contoh: ':''}${buys.length} belian, ${q/100} lot (${q} unit). Harga purata ${avg} seunit, sebelum fee.`;
+  $('s_src').textContent=(skipped?`${skipped} baris belum lengkap dan tidak dikira. `:'')+(example?'CONTOH: 5 lot pada RM1.00 dan 5 lot pada RM1.10. Isi belian anda untuk kiraan sebenar.'
+    :val('s_now')?'':last?`Harga semasa diambil daripada data di tab Analisis (${$('nama').value||'tanpa nama'}, ${fmtD(last.t)}). Pastikan saham yang sama, atau isi sendiri.`:'Harga semasa belum diisi, jadi dianggap sama dengan harga belian terakhir.');
+  const r=position(buys,sells,now,cost);
   $('s_result').textContent=`${r.net>0.005?'Untung':r.net<-0.005?'Rugi':'Pulang modal'} ${money(r.net)} (${r.pct.toFixed(1)}%)`;
   $('s_result').className='verdict '+tone(r.net);
-  $('s_paid').textContent=rm2(r.paid);$('s_get').textContent=rm2(r.get);$('s_fee').textContent=rm2(r.fee);
-  const be=breakeven(buy,q,cost);$('s_be').textContent=be?px(be):'-';
+  $('s_paid').textContent=rm2(r.paid);$('s_rem').textContent=(over?'Lot dijual melebihi lot dibeli. Lebihan tidak dikira. ':'')+(sells.length?`Sudah jual ${r.sq/100} lot, baki ${r.rem/100} lot.`:`Belum ada jualan. Baki ${r.rem/100} lot.`);
+  $('s_h').textContent=!r.rem?'Semua sudah dijual':sells.length?'Jumlah jika baki dijual pada harga semasa':'Kalau jual pada harga semasa';
+  $('s_split').textContent=sells.length?`Sudah dikunci: ${money(r.done)}.${r.rem?` Baki ${r.rem/100} lot pada ${px(now)}: ${money(r.open)} (belum dikunci).`:''}`:'';
+  $('s_get').textContent=rm2(r.get);$('s_fee').textContent=rm2(r.fee);
+  let be=r.rem?breakeven(buys,sells,cost):null;
+  $('s_be').textContent=!r.rem?'-':be===0.005?'Sudah pasti':be?px(be):'-';if(be===0.005)be=null;
   const sl=$('s_sl'),t=tickSize(buy);
   if(resetSlider){
     sl.min=Math.max(t,Math.floor(Math.min(buy*0.7,now,stop??buy)/t)*t).toFixed(3);
     sl.max=(Math.ceil(Math.max(buy*1.3,now,tp??buy)/t)*t).toFixed(3);
     sl.step=t;sl.value=now;
   }
-  const sv=+sl.value,a=position(buy,q,sv,cost);
+  sl.disabled=!r.rem;
+  const sv=+sl.value,a=position(buys,sells,sv,cost);
   $('s_slv').textContent=px(sv);
-  $('s_slr').textContent=`Jual pada ${px(sv)}: ${money(a.net)} (${a.pct.toFixed(1)}%), fee ${rm2(a.fee)}`;
+  $('s_slr').textContent=!r.rem?'Tiada baki lot untuk dijual.':`${sells.length?'Jumlah jika baki dijual':'Jual'} pada ${px(sv)}: ${money(a.net)} (${a.pct.toFixed(1)}%), fee ${rm2(a.fee)}`;
   $('s_slr').className=tone(a.net);
   const rows=[['Harga semasa',now]];
   if(stop)rows.push(['Stop loss',stop]);
@@ -498,7 +532,7 @@ function sim(resetSlider){
   if(be)rows.push(['Pulang modal',be]);
   for(const c of [-10,-5,5,10,20]){const step=tickSize(buy*(1+c/100));rows.push([`${c>0?'Naik':'Turun'} ${Math.abs(c)}%`,Math.round(Math.round(buy*(1+c/100)/step)*step*1000)/1000])}
   rows.sort((x,y)=>x[1]-y[1]);
-  $('s_tbl').innerHTML='<tr><th>Situasi</th><th>Harga jual</th><th>Untung / rugi</th><th>%</th></tr>'+rows.map(([n,p])=>{const o=position(buy,q,p,cost);return `<tr><td>${n}</td><td>${px(p)}</td><td class="${tone(o.net)}">${money(o.net)}</td><td class="${tone(o.net)}">${o.pct.toFixed(1)}%</td></tr>`}).join('');
+  $('s_tbl').innerHTML=!r.rem?'':'<tr><th>Situasi</th><th>Harga jual</th><th>Untung / rugi</th><th>%</th></tr>'+rows.map(([n,p])=>{const o=position(buys,sells,p,cost);return `<tr><td>${n}</td><td>${px(p)}</td><td class="${tone(o.net)}">${money(o.net)}</td><td class="${tone(o.net)}">${o.pct.toFixed(1)}%</td></tr>`}).join('');
 }
 function showTab(name){
   for(const n of ['analisis','simulasi'])$('tab-'+n).hidden=n!==name;
@@ -648,12 +682,22 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   addEventListener('resize',draw);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
   new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-  const SF=['s_nama','s_buy','s_lot','s_now','s_stop','s_tp','s_comm','s_plat','s_promo'];
-  try{const v=JSON.parse(localStorage.getItem('acb-sim'))||{};for(const id of SF)if(v[id]!=null)$(id).value=v[id]}catch(e){}
-  const keep=()=>{try{localStorage.setItem('acb-sim',JSON.stringify(Object.fromEntries(SF.map(id=>[id,$(id).value]))))}catch(e){}};
+  const SF=['s_nama','s_now','s_stop','s_tp','s_comm','s_plat','s_promo'];
+  let sv0={};try{sv0=JSON.parse(localStorage.getItem('acb-sim'))||{};for(const id of SF)if(sv0[id]!=null)$(id).value=sv0[id]}catch(e){}
+  // simpanan versi lama hanya ada satu belian
+  const old=Array.isArray(sv0.buys)&&sv0.buys.length?sv0.buys:[[sv0.s_buy||'',sv0.s_lot||'']];
+  for(const [p,l] of old)addBuy(p,l);
+  for(const [p,l] of sv0.sells||[])addSell(p,l);
+  const keep=()=>{try{localStorage.setItem('acb-sim',JSON.stringify({...Object.fromEntries(SF.map(id=>[id,$(id).value])),buys:buyRows(),sells:buyRows('s_sells')}))}catch(e){}};
   for(const id of ['comm','plat','promo'])$(id).value=$('s_'+id).value;
   for(const id of SF)$(id).oninput=()=>{const k=id.slice(2);if(['comm','plat','promo'].includes(k)){$(k).value=$(id).value;calc()}keep();sim(true)};
   for(const id of ['comm','plat','promo'])$(id).oninput=()=>{$('s_'+id).value=$(id).value;keep();calc()};
+  $('s_add').onclick=()=>{addBuy();$('s_buys').lastChild.querySelector('input').focus();keep()};
+  $('s_buys').oninput=()=>{keep();sim(true)};
+  $('s_buys').onclick=e=>{if(!e.target.classList.contains('bx'))return;e.target.parentElement.remove();if(!$('s_buys').children.length)addBuy();keep();sim(true)};
+  $('s_addsell').onclick=()=>{addSell();$('s_sells').lastChild.querySelector('input').focus();keep()};
+  $('s_sells').oninput=()=>{keep();sim(true)};
+  $('s_sells').onclick=e=>{if(!e.target.classList.contains('bx'))return;e.target.parentElement.remove();keep();sim(true)};
   $('s_sl').oninput=()=>sim(false);
   $('tabs').onclick=e=>{const t=e.target.dataset.tab;if(t){showTab(t);history.replaceState(null,'','#'+t)}};
   addEventListener('hashchange',()=>showTab(location.hash==='#simulasi'?'simulasi':'analisis'));

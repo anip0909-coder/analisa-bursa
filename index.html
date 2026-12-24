@@ -46,6 +46,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 .tabs{display:flex;gap:8px}.tabs button{flex:1}
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .buy{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}.buy>*{min-width:0}
+label.ckl{flex-direction:row;align-items:flex-start;gap:8px;font-size:14px;color:var(--fg)}.ckl input{width:auto;flex:none;margin-top:4px}
 details summary{cursor:pointer;font-weight:600}
 </style>
 
@@ -96,6 +97,10 @@ details summary{cursor:pointer;font-weight:600}
   <h3>Stochastic (14, 3, 3)</h3>
   <canvas id="cs" class="sub" role="img" aria-label="Graf Stochastic dengan garis %K, %D dan paras 20 dan 80"></canvas>
   <div class="legend"><span><b style="background:var(--acc)"></b>%K</span><span><b style="background:var(--s20)"></b>%D</span><span>Atas 80 terlebih beli, bawah 20 terlebih jual</span></div>
+  <h3>ADX (14)</h3>
+  <canvas id="ca" class="sub" role="img" aria-label="Graf ADX, +DI dan -DI"></canvas>
+  <div class="legend"><span><b style="background:var(--fg)"></b>ADX</span><span><b style="background:var(--up)"></b>+DI</span><span><b style="background:var(--dn)"></b>-DI</span><span>Atas 25 = trend kuat</span></div>
+  <p id="adxtext"></p>
   <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="showfib" checked style="width:auto">Tunjuk garis Fibo retracement pada carta harga</label>
   <p class="tip" id="tip">Sentuh atau gerakkan tetikus pada carta untuk lihat harga.</p>
 </section>
@@ -107,12 +112,20 @@ details summary{cursor:pointer;font-weight:600}
 </section>
 
 <section>
+  <h2>Trend mingguan</h2>
+  <p id="wtext"></p>
+  <canvas id="cw" class="sub" style="height:220px" role="img" aria-label="Carta mingguan dengan purata 10 dan 30 minggu"></canvas>
+  <div class="legend"><span><b style="background:var(--s20)"></b>Purata 10 minggu</span><span><b style="background:var(--s50)"></b>Purata 30 minggu</span></div>
+</section>
+
+<section>
   <h2>Fibonacci retracement dan extension</h2>
   <label style="max-width:220px">Ayunan (swing) diambil daripada<select id="fibn"><option value="63">3 bulan terakhir</option><option value="126" selected>6 bulan terakhir</option><option value="252">1 tahun terakhir</option><option value="504">2 tahun terakhir</option></select></label>
   <p id="fibswing" class="mut"></p>
+  <p id="fib3" class="mut"></p>
   <div style="overflow-x:auto"><table id="fibt"></table></div>
   <ul id="fibx"></ul>
-  <p class="mut">Extension di sini dikira daripada dua titik (rendah dan tinggi ayunan). Sesetengah platform guna tiga titik, jadi nilainya berbeza. Paras Fibo ialah zon perhatian, bukan jaminan harga akan berpatah balik.</p>
+  <p class="mut">Extension dikira dengan tiga titik: jarak A ke B diunjurkan daripada C. Titik dipilih automatik, jadi mungkin berbeza daripada titik yang anda pilih sendiri di platform lain. Paras Fibo ialah zon perhatian, bukan jaminan harga akan berpatah balik.</p>
 </section>
 
 <section>
@@ -148,6 +161,18 @@ details summary{cursor:pointer;font-weight:600}
   <p id="feebreak" class="mut"></p>
   <p class="mut">Kadar moomoo Malaysia untuk saham biasa Bursa, disemak 22 Dis 2026 daripada laman ulasan (bukan terus daripada moomoo): komisen 0.03%, platform fee RM3 setiap order, clearing fee 0.03% (maks. RM1,000), duti setem RM1 bagi setiap RM1,000 atau sebahagiannya (maks. RM1,000). ETF, REIT dan waran ada caj lain. Semak contract note anda.</p>
   <p class="mut">Selepas fee beli dan jual. Ini untung jika harga sampai ke sasaran, bukan untung yang dijamin.</p>
+</section>
+
+<section>
+  <h2>Senarai semak sebelum beli</h2>
+  <ul id="ckauto"></ul>
+  <h3>Sahkan sendiri</h3>
+  <div class="stack" style="gap:8px">
+    <label class="ckl"><input type="checkbox" class="ck">Tiada berita buruk, dan laporan suku tahun tidak akan keluar dalam masa terdekat</label>
+    <label class="ckl"><input type="checkbox" class="ck">Nampak tanda lantunan (lilin naik) di zon sokongan</label>
+    <label class="ckl"><input type="checkbox" class="ck">Stop loss dan bilangan lot sudah ditetapkan</label>
+  </div>
+  <p id="ckresult" style="font-weight:600"></p>
 </section>
 
 <section>
@@ -297,14 +322,20 @@ function fibOf(b,n){
   const H=s[hi].h,L=s[lo].l,R=H-L,up=lo<hi,c=s[s.length-1].c;
   if(!(R>0))return null;
   const ret=[0.236,0.382,0.5,0.618,0.786].map(r=>({r,p:up?H-r*R:L+r*R}));
-  const ext=[1.272,1.618].map(r=>({r,p:up?L+r*R:H-r*R})).filter(e=>e.p>0);
-  return {H,L,up,ret,ext,pos:(up?H-c:c-L)/R,tH:s[hi].t,tL:s[lo].t,c};
+  // 3 titik: A = mula ayunan, B = hujung ayunan, C = hujung pembetulan selepas B
+  const after=s.slice((up?hi:lo)+1);let C=null,tC=null;
+  for(const x of after){const v=up?x.l:x.h;if(C==null||(up?v<=C:v>=C)){C=v;tC=x.t}}
+  const ext=C==null?[]:[0.618,1,1.272,1.618].map(r=>({r,p:up?C+r*R:C-r*R})).filter(e=>e.p>0);
+  return {C,tC,H,L,up,ret,ext,pos:(up?H-c:c-L)/R,tH:s[hi].t,tL:s[lo].t,c};
 }
 const pc=r=>(r*100).toFixed(1).replace('.0','')+'%';
 function renderFib(){
   const F=P.fib=fibOf(B,+$('fibn').value);
-  if(!F){$('fibswing').textContent='Harga tidak bergerak dalam tempoh ini.';$('fibt').innerHTML='';li('fibx',[]);return}
+  if(!F){$('fib3').textContent='';$('fibswing').textContent='Harga tidak bergerak dalam tempoh ini.';$('fibt').innerHTML='';li('fibx',[]);return}
   $('fibswing').textContent=F.up?`Ayunan NAIK: rendah ${rm(F.L)} (${fmtD(F.tL)}) ke tinggi ${rm(F.H)} (${fmtD(F.tH)}). Paras retracement ialah kemungkinan sokongan.`:`Ayunan TURUN: tinggi ${rm(F.H)} (${fmtD(F.tH)}) ke rendah ${rm(F.L)} (${fmtD(F.tL)}). Paras retracement ialah kemungkinan rintangan.`;
+  const A=F.up?[F.L,F.tL]:[F.H,F.tH],Bp=F.up?[F.H,F.tH]:[F.L,F.tL],pt=(n,v)=>`${n} ${rm(v[0])} (${fmtD(v[1])})`;
+  $('fib3').textContent=F.C==null?'Extension belum boleh dikira: hujung ayunan (B) ialah hari terakhir, jadi titik C belum wujud.'
+    :`Extension 3 titik: ${pt('A',A)}, ${pt('B',Bp)}, ${pt('C',[F.C,F.tC])}. C ialah ${F.up?'paras paling rendah':'paras paling tinggi'} selepas B dan boleh berubah jika harga buat ${F.up?'rendah':'tinggi'} baru.${F.up?'':' Ayunan turun, jadi ini sasaran ke bawah.'}`;
   const rows=[...F.ret.map(x=>['Retracement',x]),...F.ext.map(x=>['Extension',x])];
   $('fibt').innerHTML='<tr><th>Paras</th><th>Harga</th><th>Dari harga sekarang</th></tr>'+rows.map(([k,x])=>{const d=(x.p/F.c-1)*100;return `<tr><td>${k} ${pc(x.r)}</td><td>${rm(tick(x.p))}</td><td>${d>=0?'+':''}${d.toFixed(1)}%</td></tr>`}).join('');
   const all=[...F.ret,...F.ext],out=[],v=F.pos;
@@ -323,6 +354,68 @@ function zonesOf(P,c){
   if(!sup.length)sup=[P.S];if(!res.length)res=[P.R];
   return [...sup.map((p,i)=>({name:'S'+(i+1),p,lo:p-half,hi:p+half,c:'--up'})),...res.map((p,i)=>({name:'R'+(i+1),p,lo:p-half,hi:p+half,c:'--dn'}))];
 }
+function adxOf(b){
+  const up=b.map((x,i)=>i?x.h-b[i-1].h:0),dn=b.map((x,i)=>i?b[i-1].l-x.l:0);
+  const tr=wilder(b.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-b[i-1].c),Math.abs(x.l-b[i-1].c)):0),14);
+  const p=wilder(up.map((v,i)=>v>dn[i]&&v>0?v:0),14),m=wilder(dn.map((v,i)=>v>up[i]&&v>0?v:0),14);
+  const pdi=tr.map((t,i)=>t==null?null:t?p[i]/t*100:0),mdi=tr.map((t,i)=>t==null?null:t?m[i]/t*100:0);
+  const dx=pdi.map((v,i)=>v==null?null:v+mdi[i]?Math.abs(v-mdi[i])/(v+mdi[i])*100:0);
+  const adx=Array(b.length).fill(null);let a=0;
+  for(let i=14,k=1;i<b.length;i++,k++){if(k<=14){a+=dx[i]/14;if(k===14)adx[i]=a}else{a=(a*13+dx[i])/14;adx[i]=a}}
+  return {adx,pdi,mdi};
+}
+// gabung data harian jadi lilin mingguan (Isnin hingga Jumaat)
+function weekly(b){
+  const w=[];let key=null;
+  for(const x of b){
+    const k=x.t-((new Date(x.t).getUTCDay()+6)%7)*864e5;
+    if(k!==key){key=k;w.push({t:k,o:x.o,h:x.h,l:x.l,c:x.c})}
+    else{const y=w[w.length-1];y.h=Math.max(y.h,x.h);y.l=Math.min(y.l,x.l);y.c=x.c}
+  }
+  return w;
+}
+function weeklyTrend(b){
+  const w=weekly(b),c=w.map(x=>x.c),m10=sma(c,10),m30=sma(c,30),i=w.length-1;
+  let trend=null;
+  if(m30[i]!=null){
+    const rising=m30[i]>=m30[Math.max(29,i-4)];
+    trend=c[i]>m30[i]&&m10[i]>m30[i]&&rising?'naik':c[i]<m30[i]&&m10[i]<m30[i]&&!rising?'turun':'mendatar';
+  }
+  return {w,m10,m30,trend};
+}
+function renderExtra(){
+  const b=B,i=b.length-1,x=b[i],I=P.I,W=P.W=weeklyTrend(b),j=W.w.length-1;
+  $('wtext').textContent=W.trend?`Trend mingguan: ${W.trend.toUpperCase()}. Harga ${x.c>W.m30[j]?'di atas':'di bawah'} purata 30 minggu (${rm(W.m30[j])}) dan purata 10 minggu ${W.m10[j]>W.m30[j]?'di atas':'di bawah'} purata 30 minggu. ${W.trend==='naik'?'Cari peluang beli pada carta harian.':W.trend==='turun'?'Beli sekarang bermakna melawan arus besar.':'Tiada arah besar yang jelas.'} Minggu terakhir mungkin belum lengkap.`
+    :`Hanya ${W.w.length} minggu data. Perlu sekurang-kurangnya 30 minggu.`;
+  const a=I.adx.adx[i],pd=I.adx.pdi[i],md=I.adx.mdi[i];
+  $('adxtext').textContent=a==null?'Data belum cukup untuk ADX.':`ADX ${a.toFixed(0)}: ${a>=25?'trend kuat':a>=20?'trend mula terbentuk':'trend lemah atau harga mendatar'}. +DI ${pd.toFixed(0)}, -DI ${md.toFixed(0)}, jadi arah ${pd>md?'ke atas':'ke bawah'}. ADX mengukur kekuatan sahaja, arah ditentukan oleh +DI dan -DI.`;
+}
+function checklist(){
+  if(!P||!P.W)return;
+  const b=B,i=b.length-1,x=b[i],I=P.I,a=I.adx.adx[i];
+  const s1=zonesOf(P,x.c).find(z=>z.name==='S1');
+  const auto=[['Trend mingguan naik',P.W.trend==='naik'],
+    ['ADX 25 ke atas dan +DI melebihi -DI',a>=25&&I.adx.pdi[i]>I.adx.mdi[i]],
+    [`Harga dekat zon sokongan S1 (${rm(tick(s1.lo))} hingga ${rm(tick(s1.hi))})`,x.c>=s1.lo&&x.c<=s1.hi+P.atr*0.3],
+    ['R:R sekurang-kurangnya 1 : 2',P.rr>=2]];
+  $('ckauto').innerHTML=auto.map(([n,ok])=>`<li class="${ok?'up':'dn'}">${ok?'Lulus':'Gagal'}: ${n}</li>`).join('');
+  const man=[...document.querySelectorAll('.ck')],n=auto.filter(o=>o[1]).length+man.filter(c=>c.checked).length,all=auto.length+man.length;
+  $('ckresult').textContent=`${n} daripada ${all} dipenuhi. ${n===all?'Semua lulus. Ini masih bukan jaminan untung.':'Belum lengkap, jadi tunggu.'}`;
+  $('ckresult').className=n===all?'up':'warn';
+}
+function drawWeek(col){
+  const cv=$('cw'),W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1;
+  if(!W||!P.W)return;
+  cv.width=W*dpr;cv.height=H*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.font='11px "IBM Plex Mono",monospace';g.textBaseline='middle';
+  const D=P.W,start=Math.max(0,D.w.length-104),s=D.w.slice(start),PR=58,w=(W-PR)/s.length,X=k=>k*w+w/2;
+  const lo=Math.min(...s.map(x=>x.l)),hi=Math.max(...s.map(x=>x.h)),y=v=>6+(hi-v)/(hi-lo||1)*(H-12);
+  for(const v of [lo,(lo+hi)/2,hi]){g.strokeStyle=col('--line');g.beginPath();g.moveTo(0,y(v));g.lineTo(W-PR,y(v));g.stroke();g.fillStyle=col('--mut');g.fillText(v.toFixed(v<1?3:2),W-PR+6,y(v))}
+  s.forEach((d,k)=>{const c=col(d.c>=d.o?'--up':'--dn'),bw=Math.max(1,w*0.65);g.strokeStyle=g.fillStyle=c;g.beginPath();g.moveTo(X(k),y(d.h));g.lineTo(X(k),y(d.l));g.stroke();g.fillRect(X(k)-bw/2,y(Math.max(d.o,d.c)),bw,Math.max(1,Math.abs(y(d.o)-y(d.c))))});
+  g.lineWidth=1.5;
+  for(const [a,c] of [[D.m10,'--s20'],[D.m30,'--s50']]){g.strokeStyle=col(c);g.beginPath();let on=false;s.forEach((_,k)=>{const v=a[start+k];if(v==null||v<lo||v>hi){on=false;return}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true});g.stroke()}
+  g.lineWidth=1;
+}
 function summarise(P,b){
   const I=P.I,i=b.length-1,x=b[i],rows=[];
   const add=(name,read,sig)=>rows.push({name,read,sig});
@@ -339,6 +432,9 @@ function summarise(P,b){
   add('Sokongan / rintangan (R:R)',`1 : ${P.rr.toFixed(1)}`,P.rr>=1.5?1:-1);
   const F=P.fib;
   if(F)add('Fibonacci',`${F.up?'berundur':'pulih'} ${pc(F.pos)} daripada ayunan ${F.up?'naik':'turun'}`,F.up?(F.pos>=1?-1:F.pos>=0.382&&F.pos<=0.618&&x.c>b[i-1].c?1:0):(F.pos<0.382?-1:0));
+  if(P.W&&P.W.trend)add('Trend mingguan',P.W.trend,P.W.trend==='naik'?1:P.W.trend==='turun'?-1:0);
+  const ax=I.adx.adx[i];
+  if(ax!=null)add('ADX',`${ax.toFixed(0)}, ${I.adx.pdi[i]>I.adx.mdi[i]?'+DI':'-DI'} mendahului`,ax>=25?(I.adx.pdi[i]>I.adx.mdi[i]?1:-1):0);
   const yes=rows.filter(o=>o.sig>0).length,no=rows.filter(o=>o.sig<0).length;
   let text=`${yes} menyokong beli, ${no} menentang, ${rows.length-yes-no} neutral. `;
   text+=P.mode==='beli'?(yes>no?'Isyarat peraturan disokong oleh kebanyakan penunjuk.':'Ada isyarat beli tetapi penunjuk lain tidak menyokong. Berhati-hati.'):P.mode==='elak'?'Rumusan: elak dahulu.':yes>no?'Keadaan bertambah baik, tetapi tunggu harga sampai ke paras entry.':'Rumusan: tunggu, jangan beli dulu.';
@@ -372,7 +468,7 @@ function indicators(b){
   const c=b.map(x=>x.c);
   const tr=b.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1]),Math.abs(x.l-c[i-1])):x.h-x.l);
   const g=wilder(c.map((x,i)=>i?Math.max(x-c[i-1],0):0),14),ls=wilder(c.map((x,i)=>i?Math.max(c[i-1]-x,0):0),14);
-  return {st:stochOf(b),macd:macdOf(c),s20:sma(c,20),s50:sma(c,50),s200:sma(c,200),v20:sma(b.map(x=>x.v),20),atr:wilder(tr,14),
+  return {adx:adxOf(b),st:stochOf(b),macd:macdOf(c),s20:sma(c,20),s50:sma(c,50),s200:sma(c,200),v20:sma(b.map(x=>x.v),20),atr:wilder(tr,14),
     rsi:g.map((x,i)=>x==null?null:ls[i]===0?(x===0?50:100):100-100/(1+x/ls[i]))};
 }
 const tickSize=p=>p<1?0.005:p<10?0.01:p<100?0.02:0.1;
@@ -577,6 +673,7 @@ function render(skip){
   const os=oscText(b,I);li('osc',os.out);
   $('sahkan').textContent=`Pengesahan: ${os.yes} daripada 3 menyokong belian (MACD ${os.above?'ya':'tidak'}, RSI ${os.v>=50&&os.v<70?'ya':'tidak'}, Stochastic ${os.st?'ya':'tidak'}).`;
   renderFib();
+  renderExtra();
   const sm=summarise(P,b);
   $('sum').innerHTML='<tr><th>Penunjuk</th><th>Bacaan</th><th>Isyarat</th></tr>'+sm.rows.map(o=>`<tr><td>${o.name}</td><td>${o.read}</td><td class="${o.sig>0?'up':o.sig<0?'dn':'warn'}">${o.sig>0?'Menyokong':o.sig<0?'Menentang':'Neutral'}</td></tr>`).join('');
   $('sumtext').textContent=sm.text;
@@ -590,7 +687,7 @@ function render(skip){
     `Jika jatuh bawah ${rm(tick(P.S))}: sokongan pecah, jangan beli. Jika sudah pegang, patuhi stop loss.`]);
   const zs=zonesOf(P,x.c),txt=k=>zs.filter(z=>z.name[0]===k).map(z=>`${z.name} ${rm(tick(z.lo))} hingga ${rm(tick(z.hi))}`).join(', ');
   $('srtext').textContent=`Sokongan (hijau): ${txt('S')}. Rintangan (merah): ${txt('R')}.`;
-  calc();draw();
+  calc();checklist();draw();
 }
 function calc(){
   if(!P)return;
@@ -660,18 +757,19 @@ function draw(){
   }
   g.lineWidth=1;
   if(hover!=null&&s[hover]){g.strokeStyle=col('--mut');g.beginPath();g.moveTo(X(hover),0);g.lineTo(X(hover),H);g.stroke()}
-  panel('cm',start,col);panel('cr',start,col);panel('cs',start,col);
+  panel('cm',start,col);panel('cr',start,col);panel('cs',start,col);panel('ca',start,col);drawWeek(col);
 }
 function panel(id,start,col){
   const cv=$(id),W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1;
   cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);g.font='11px "IBM Plex Mono",monospace';g.textBaseline='middle';
-  const n=B.length-start,PR=58,w=(W-PR)/n,X=k=>k*w+w/2,isR=id!=='cm',isS=id==='cs',I=P.I;
-  const lines=isS?[[I.st.k,'--acc'],[I.st.d,'--s20']]:isR?[[I.rsi,'--s50']]:[[I.macd.m,'--acc'],[I.macd.sg,'--s20']];
+  const n=B.length-start,PR=58,w=(W-PR)/n,X=k=>k*w+w/2,isR=id!=='cm',isS=id==='cs',isA=id==='ca',I=P.I;
+  const lines=isA?[[I.adx.adx,'--fg'],[I.adx.pdi,'--up'],[I.adx.mdi,'--dn']]:isS?[[I.st.k,'--acc'],[I.st.d,'--s20']]:isR?[[I.rsi,'--s50']]:[[I.macd.m,'--acc'],[I.macd.sg,'--s20']];
   let lo=0,hi=100;
   if(!isR){const all=[I.macd.m,I.macd.sg,I.macd.hist].flatMap(a=>a.slice(start)).filter(v=>v!=null);const mx=Math.max(...all.map(Math.abs),0.001)*1.1;lo=-mx;hi=mx}
+  if(isA)hi=Math.max(50,...lines.flatMap(l=>l[0].slice(start)).filter(v=>v!=null))*1.05;
   const y=v=>6+(hi-v)/(hi-lo)*(H-12);
-  for(const v of isS?[20,50,80]:isR?[30,50,70]:[lo/1.1,0,hi/1.1]){g.strokeStyle=col('--line');g.setLineDash(isR&&v!==50?[5,4]:[]);g.beginPath();g.moveTo(0,y(v));g.lineTo(W-PR,y(v));g.stroke();g.fillStyle=col('--mut');g.fillText(isR?String(v):v.toFixed(3),W-PR+6,y(v))}
+  for(const v of isA?[0,25,50]:isS?[20,50,80]:isR?[30,50,70]:[lo/1.1,0,hi/1.1]){g.strokeStyle=col('--line');g.setLineDash(isR&&v!==50?[5,4]:[]);g.beginPath();g.moveTo(0,y(v));g.lineTo(W-PR,y(v));g.stroke();g.fillStyle=col('--mut');g.fillText(isR?String(v):v.toFixed(3),W-PR+6,y(v))}
   g.setLineDash([]);
   if(!isR){g.globalAlpha=0.5;for(let k=0;k<n;k++){const v=I.macd.hist[start+k];if(v==null)continue;g.fillStyle=col(v>=0?'--up':'--dn');g.fillRect(X(k)-w*0.33,Math.min(y(0),y(v)),Math.max(1,w*0.66),Math.max(1,Math.abs(y(v)-y(0))))}g.globalAlpha=1}
   for(const [a,c] of lines){g.strokeStyle=col(c);g.lineWidth=1.5;g.beginPath();let on=false;for(let k=0;k<n;k++){const v=a[start+k];if(v==null){on=false;continue}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true}g.stroke()}
@@ -680,6 +778,7 @@ function panel(id,start,col){
 }
 function run(){
   $('err').textContent='';
+  for(const c of document.querySelectorAll('.ck'))c.checked=false;
   try{const r=parse($('data').value);B=r.bars;render(r.skip);
     if(!isDemo)try{localStorage.setItem('acb',JSON.stringify({n:$('nama').value,d:$('data').value}))}catch(e){}
   }catch(e){$('err').textContent=e.message;$('out').hidden=true;B=P=null}
@@ -701,10 +800,11 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{isDemo=false;$('data').value=r.result;$('nama').value=f.name.replace(/\.\w+$/,'');run()};r.readAsText(f)};
   ['modal','risk','mylot'].forEach(id=>$(id).oninput=calc);
   $('range').onclick=e=>{const n=e.target.dataset.n;if(!n)return;view=+n;hover=null;[...$('range').children].forEach(c=>c.setAttribute('aria-pressed',c===e.target));draw()};
-  const move=e=>{if(!B)return;const r=e.currentTarget.getBoundingClientRect(),n=Math.min(view,B.length),k=Math.floor((e.clientX-r.left)/((r.width-58)/n));if(k<0||k>=n)return;hover=k;const gi=B.length-n+k,kv=P.I.st.k[gi],d=B[gi],mv=P.I.macd.m[gi],rv=P.I.rsi[gi];$('tip').textContent=`${fmtD(d.t)} · Buka ${d.o.toFixed(3)} · Tinggi ${d.h.toFixed(3)} · Rendah ${d.l.toFixed(3)} · Tutup ${d.c.toFixed(3)} · Vol ${d.v.toLocaleString('en-MY')} · MACD ${mv==null?'-':mv.toFixed(3)} · RSI ${rv==null?'-':rv.toFixed(0)} · Stoch %K ${kv==null?'-':kv.toFixed(0)}`;draw()};
-  for(const id of ['c','cm','cr','cs']){$(id).onpointermove=move;$(id).onpointerdown=move}
+  const move=e=>{if(!B)return;const r=e.currentTarget.getBoundingClientRect(),n=Math.min(view,B.length),k=Math.floor((e.clientX-r.left)/((r.width-58)/n));if(k<0||k>=n)return;hover=k;const gi=B.length-n+k,av=P.I.adx.adx[gi],kv=P.I.st.k[gi],d=B[gi],mv=P.I.macd.m[gi],rv=P.I.rsi[gi];$('tip').textContent=`${fmtD(d.t)} · Buka ${d.o.toFixed(3)} · Tinggi ${d.h.toFixed(3)} · Rendah ${d.l.toFixed(3)} · Tutup ${d.c.toFixed(3)} · Vol ${d.v.toLocaleString('en-MY')} · MACD ${mv==null?'-':mv.toFixed(3)} · RSI ${rv==null?'-':rv.toFixed(0)} · Stoch %K ${kv==null?'-':kv.toFixed(0)} · ADX ${av==null?'-':av.toFixed(0)}`;draw()};
+  for(const id of ['c','cm','cr','cs','ca']){$(id).onpointermove=move;$(id).onpointerdown=move}
   $('fibn').onchange=()=>{if(B)render(lastSkip)};
   $('showfib').onchange=draw;
+  for(const c of document.querySelectorAll('.ck'))c.onchange=checklist;
   const setSR=on=>{$('showsr').setAttribute('aria-pressed',on);$('showsr').textContent='Zon sokongan & rintangan: '+(on?'ON':'OFF');$('srtext').hidden=!on};
   try{if(localStorage.getItem('acb-sr')==='0')setSR(false)}catch(e){}
   $('showsr').onclick=()=>{const on=$('showsr').getAttribute('aria-pressed')!=='true';setSR(on);try{localStorage.setItem('acb-sr',on?'1':'0')}catch(e){}draw()};

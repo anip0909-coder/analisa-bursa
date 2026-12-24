@@ -60,7 +60,7 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <h2>1. Masukkan data saham</h2>
   <ol class="mut">
-    <li>Buka Investing.com, cari saham (contoh: Maybank), pilih tab <b>Historical Data</b>, tempoh <b>Daily</b>, sekurang-kurangnya 1 tahun.</li>
+    <li>Buka Investing.com, cari saham (contoh: Maybank), pilih tab <b>Historical Data</b>, tempoh <b>Daily</b>. Tetapkan julat tarikh 2 tahun untuk paparan penuh (minimum 60 hari dagangan).</li>
     <li>Highlight jadual, copy, tampal di bawah (dengan atau tanpa baris tajuk). Fail CSV dengan lajur Date, Open, High, Low, Close, Volume pun boleh.</li>
   </ol>
   <label>Nama saham<input id="nama" placeholder="cth: MAYBANK (1155)"></label>
@@ -82,9 +82,10 @@ details summary{cursor:pointer;font-weight:600}
 
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
-    <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button></div></div>
+    <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
+  <p class="mut" id="short" hidden></p>
   <canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas>
-  <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun</span></div>
+  <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun. Pada skrin kecil, tempoh panjang dipaparkan sebagai garisan harga tutup.</span></div>
   <h3>MACD (12, 26, 9)</h3>
   <canvas id="cm" class="sub" role="img" aria-label="Graf MACD, garis isyarat dan histogram"></canvas>
   <div class="legend"><span><b style="background:var(--acc)"></b>MACD</span><span><b style="background:var(--s20)"></b>Garis isyarat</span><span>Bar = beza antara kedua-duanya</span></div>
@@ -105,7 +106,7 @@ details summary{cursor:pointer;font-weight:600}
 
 <section>
   <h2>Fibonacci retracement dan extension</h2>
-  <label style="max-width:220px">Ayunan (swing) diambil daripada<select id="fibn"><option value="63">3 bulan terakhir</option><option value="126" selected>6 bulan terakhir</option><option value="252">1 tahun terakhir</option></select></label>
+  <label style="max-width:220px">Ayunan (swing) diambil daripada<select id="fibn"><option value="63">3 bulan terakhir</option><option value="126" selected>6 bulan terakhir</option><option value="252">1 tahun terakhir</option><option value="504">2 tahun terakhir</option></select></label>
   <p id="fibswing" class="mut"></p>
   <div style="overflow-x:auto"><table id="fibt"></table></div>
   <ul id="fibx"></ul>
@@ -607,11 +608,17 @@ function draw(){
   let lo=Math.min(...s.map(x=>x.l),P.stop),hi=Math.max(...s.map(x=>x.h),P.t2);
   const pad=(hi-lo)*0.05;lo-=pad;hi+=pad;
   const y=p=>PH-(p-lo)/(hi-lo)*PH,X=k=>k*w+w/2,vmax=Math.max(...s.map(x=>x.v),1);
+  $('short').hidden=B.length>=view-20;
+  $('short').textContent=`Data anda hanya ${B.length} hari dagangan. Untuk paparan penuh, tampal data dengan julat tarikh lebih panjang.`;
   g.font='11px "IBM Plex Mono",monospace';g.textBaseline='middle';
   for(let k=0;k<=5;k++){const p=lo+(hi-lo)*k/5,yy=Math.min(PH-6,Math.max(6,y(p)));g.strokeStyle=col('--line');g.beginPath();g.moveTo(0,y(p));g.lineTo(W-PR,y(p));g.stroke();g.fillStyle=col('--mut');g.fillText(p.toFixed(p<1?3:2),W-PR+6,yy)}
   s.forEach((d,k)=>{
     const up=d.c>=d.o,c=col(up?'--up':'--dn'),bw=Math.max(1,w*0.65),top=y(Math.max(d.o,d.c)),bot=y(Math.min(d.o,d.c));
     g.strokeStyle=g.fillStyle=c;
+    if(w<2){
+      if(k){g.strokeStyle=col('--fg');g.beginPath();g.moveTo(X(k-1),y(s[k-1].c));g.lineTo(X(k),y(d.c));g.stroke()}
+      g.globalAlpha=0.45;const h2=d.v/vmax*(H-PH-14);g.fillRect(X(k)-w/2,H-h2,w,h2);g.globalAlpha=1;return;
+    }
     g.beginPath();g.moveTo(X(k),y(d.h));g.lineTo(X(k),top);g.moveTo(X(k),bot);g.lineTo(X(k),y(d.l));g.stroke();
     if(up&&bw>3)g.strokeRect(X(k)-bw/2,top,bw,Math.max(1,bot-top));else g.fillRect(X(k)-bw/2,top,bw,Math.max(1,bot-top));
     g.globalAlpha=0.45;const vh=d.v/vmax*(H-PH-14);g.fillRect(X(k)-bw/2,H-vh,bw,vh);g.globalAlpha=1;
@@ -659,9 +666,9 @@ function run(){
   }catch(e){$('err').textContent=e.message;$('out').hidden=true;B=P=null}
 }
 function demoCSV(){
-  let s=7,p=2.4,t=Date.UTC(2025,8,1),out='Date,Open,High,Low,Close,Volume\n';
+  let s=7,p=2.4,t=Date.UTC(2024,10,1),out='Date,Open,High,Low,Close,Volume\n';
   const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
-  for(let i=0;i<300;){
+  for(let i=0;i<520;){
     t+=864e5;const wd=new Date(t).getUTCDay();if(wd===0||wd===6)continue;i++;
     const o=p*(1+(rnd()-0.5)*0.012),c=o*(1+(rnd()-0.5)*0.035+Math.sin(i/28)*0.003+0.0008);
     const h=Math.max(o,c)*(1+rnd()*0.012),l=Math.min(o,c)*(1-rnd()*0.012);p=c;

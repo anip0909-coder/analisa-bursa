@@ -83,6 +83,8 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
     <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
+  <button type="button" id="showsr" aria-pressed="true" style="align-self:flex-start">Zon sokongan &amp; rintangan: ON</button>
+  <p class="mut" id="srtext"></p>
   <p class="mut" id="short" hidden></p>
   <canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas>
   <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun. Pada skrin kecil, tempoh panjang dipaparkan sebagai garisan harga tutup.</span></div>
@@ -313,6 +315,13 @@ function renderFib(){
     if(Math.abs(m.p-p)<=P.atr*0.35)out.push(`${name} ${rm(p)} hampir dengan Fibo ${pc(m.r)} (${rm(tick(m.p))}), jadi paras ini disokong oleh dua kaedah.`);
   }
   li('fibx',out);
+}
+// dua zon terdekat di bawah dan di atas harga; lebar zon ikut ATR
+function zonesOf(P,c){
+  const a=P.atr,half=a*0.3;
+  let sup=P.L.map(l=>l.p).filter(p=>p<c-a*0.25).reverse().slice(0,2),res=P.L.map(l=>l.p).filter(p=>p>c+a*0.25).slice(0,2);
+  if(!sup.length)sup=[P.S];if(!res.length)res=[P.R];
+  return [...sup.map((p,i)=>({name:'S'+(i+1),p,lo:p-half,hi:p+half,c:'--up'})),...res.map((p,i)=>({name:'R'+(i+1),p,lo:p-half,hi:p+half,c:'--dn'}))];
 }
 function summarise(P,b){
   const I=P.I,i=b.length-1,x=b[i],rows=[];
@@ -579,6 +588,8 @@ function render(skip){
   li('scen',[`Jika naik melepasi ${rm(tick(P.R))} dengan volume tinggi: kenaikan mungkin bersambung. Sahkan pada harga tutup.`,
     `Jika kekal antara ${rm(tick(P.S))} dan ${rm(tick(P.R))}: tiada arah jelas, sabar.`,
     `Jika jatuh bawah ${rm(tick(P.S))}: sokongan pecah, jangan beli. Jika sudah pegang, patuhi stop loss.`]);
+  const zs=zonesOf(P,x.c),txt=k=>zs.filter(z=>z.name[0]===k).map(z=>`${z.name} ${rm(tick(z.lo))} hingga ${rm(tick(z.hi))}`).join(', ');
+  $('srtext').textContent=`Sokongan (hijau): ${txt('S')}. Rintangan (merah): ${txt('R')}.`;
   calc();draw();
 }
 function calc(){
@@ -629,6 +640,14 @@ function draw(){
     g.stroke();
   }
   const used=[];
+  if($('showsr').getAttribute('aria-pressed')==='true'){
+    for(const z of zonesOf(P,B[B.length-1].c)){
+      if(z.hi<lo||z.lo>hi)continue;
+      const top=Math.max(0,y(z.hi)),bot=Math.min(PH,y(z.lo));
+      g.fillStyle=col(z.c);g.globalAlpha=0.18;g.fillRect(0,top,W-PR,bot-top);g.globalAlpha=1;
+      g.textAlign='center';g.fillText(`${z.name} ${z.p.toFixed(z.p<1?3:2)}`,(W-PR)*0.6,(top+bot)/2);g.textAlign='left';
+    }
+  }
   if($('showfib').checked&&P.fib){
     g.strokeStyle=g.fillStyle=col('--warn');g.setLineDash([2,4]);
     for(const f of P.fib.ret){if(f.p<lo||f.p>hi)continue;g.beginPath();g.moveTo(0,y(f.p));g.lineTo(W-PR,y(f.p));g.stroke();g.textAlign='right';g.fillText(pc(f.r),W-PR-2,y(f.p)-7);g.textAlign='left'}
@@ -686,6 +705,9 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   for(const id of ['c','cm','cr','cs']){$(id).onpointermove=move;$(id).onpointerdown=move}
   $('fibn').onchange=()=>{if(B)render(lastSkip)};
   $('showfib').onchange=draw;
+  const setSR=on=>{$('showsr').setAttribute('aria-pressed',on);$('showsr').textContent='Zon sokongan & rintangan: '+(on?'ON':'OFF');$('srtext').hidden=!on};
+  try{if(localStorage.getItem('acb-sr')==='0')setSR(false)}catch(e){}
+  $('showsr').onclick=()=>{const on=$('showsr').getAttribute('aria-pressed')!=='true';setSR(on);try{localStorage.setItem('acb-sr',on?'1':'0')}catch(e){}draw()};
   addEventListener('resize',draw);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
   new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});

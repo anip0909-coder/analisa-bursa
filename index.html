@@ -46,6 +46,8 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 .tabs{display:flex;gap:8px}.tabs button{flex:1}
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .buy{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}.buy>*{min-width:0}
+.buy.withval{grid-template-columns:1fr .7fr 1fr auto}.bv{display:block;font:15px/1.55 Inter,system-ui,sans-serif;color:var(--fg);padding:8px 0;border:1px solid transparent;white-space:nowrap}
+@media (max-width:480px){.buy.withval{grid-template-columns:1fr .8fr 1fr}.buy.withval label{justify-content:flex-end}.buy.withval .bx{grid-column:1/-1;justify-self:start;padding:4px 10px}.bv{font-size:13px}#opt{font-size:12px}#opt td,#opt th{padding:5px 2px}}
 label.ckl{flex-direction:row;align-items:flex-start;gap:8px;font-size:14px;color:var(--fg)}.ckl input{width:auto;flex:none;margin-top:4px}
 .cbox{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:11px/1.5 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.94}
 details summary{cursor:pointer;font-weight:600}
@@ -155,6 +157,9 @@ details summary{cursor:pointer;font-weight:600}
     <label>Promosi komisen percuma<select id="promo"><option value="0">Tidak</option><option value="1">Ya, saya layak</option></select></label>
   </div>
   <p id="size"></p>
+  <h3>Perbandingan: cut-loss pilihan A</h3>
+  <p class="mut" id="optnote"></p>
+  <div style="overflow-x:auto"><table id="opt"></table></div>
   <h3>Berapa untung atau rugi?</h3>
   <label style="max-width:220px">Bilangan lot (kosongkan untuk ikut cadangan)<input id="mylot" type="number" min="1" step="1"></label>
   <p class="mut" id="pltitle"></p>
@@ -588,6 +593,10 @@ function breakeven(buys,sells,cost){
 function addBuy(price='',lot='',box='s_buys',label='Harga beli seunit (RM)'){
   const row=document.createElement('div');row.className='buy';
   row.innerHTML='<label>'+label+'<input class="bp" type="number" min="0" step="0.005" inputmode="decimal"></label><label>Bilangan lot<input class="bl" type="number" min="1" step="1" inputmode="numeric"></label><button type="button" class="bx">Buang</button>';
+  if(box==='s_buys'){
+    row.classList.add('withval');
+    row.querySelector('.bx').insertAdjacentHTML('beforebegin','<label>Nilai belian<output class="bv">-</output></label>');
+  }
   row.querySelector('.bp').value=price;row.querySelector('.bl').value=lot;
   $(box).appendChild(row);
 }
@@ -597,6 +606,7 @@ const px=p=>'RM'+(Math.abs(p*100-Math.round(p*100))<1e-6?p.toFixed(2):p.toFixed(
 const money=v=>(v>0.005?'+':v<-0.005?'-':'')+'RM'+Math.abs(v).toFixed(2);
 const tone=v=>v>0.005?'up':v<-0.005?'dn':'warn';
 function sim(resetSlider){
+  for(const r of $('s_buys').children){const v=parseFloat(r.querySelector('.bp').value)*Math.floor(+r.querySelector('.bl').value)*100;r.querySelector('.bv').textContent=v>0?rm2(v):'-'}
   const val=id=>{const v=parseFloat($(id).value);return v>0?v:null};
   const rows0=buyRows(),valid=rows0.map(([p,l])=>[parseFloat(p),Math.floor(+l)*100]).filter(([p,n])=>p>0&&n>0);
   const example=!valid.length,buys=example?[[1,500],[1.1,500]]:valid;
@@ -610,7 +620,7 @@ function sim(resetSlider){
   const stop=val('s_stop'),tp=val('s_tp');
   const cp=$('s_promo').value==='1'?0:Math.max(0,+$('s_comm').value||0),pf=Math.max(0,+$('s_plat').value||0),cost=v=>moomoo(v,cp,pf).total;
   const avg='RM'+buy.toFixed(4).replace(/0{1,2}$/,'');
-  $('s_avg').textContent=`${example?'Contoh: ':''}${buys.length} belian, ${q/100} lot (${q} unit). Harga purata ${avg} seunit, sebelum fee.`;
+  $('s_avg').textContent=`${example?'Contoh: ':''}${buys.length} belian, ${q/100} lot (${q} unit). Harga purata ${avg} seunit. Jumlah nilai belian ${rm2(buys.reduce((t,[p,n])=>t+p*n,0))}, sebelum fee.`;
   $('s_src').textContent=(skipped?`${skipped} baris belum lengkap dan tidak dikira. `:'')+(example?'CONTOH: 5 lot pada RM1.00 dan 5 lot pada RM1.10. Isi belian anda untuk kiraan sebenar.'
     :val('s_now')?'':last?`Harga semasa diambil daripada data di tab Analisis (${$('nama').value||'tanpa nama'}, ${fmtD(last.t)}). Pastikan saham yang sama, atau isi sendiri.`:'Harga semasa belum diisi, jadi dianggap sama dengan harga belian terakhir.');
   const r=position(buys,sells,now,cost);
@@ -701,10 +711,32 @@ function calc(){
   $('feebreak').textContent=`Fee beli: komisen ${rm2(f.comm)} + platform ${rm2(f.plat)} + clearing ${rm2(f.clear)} + duti setem ${rm2(f.stamp)} = ${rm2(f.total)}. Jual pun dicaj dengan cara sama.`;
   $('pltitle').textContent=`Untuk ${lots} lot (${lots*100} unit) pada harga entry ${rm(P.entry)}, modal belian ${rm(lots*100*P.entry)}${own>0?'':s.lots?', ikut cadangan di atas':', contoh sahaja kerana cadangan ialah jangan beli'}.${own>0&&own>s.lots?` Ini melebihi cadangan ${s.lots} lot.`:''}`;
   $('pl').innerHTML='<tr><th>Situasi</th><th>Untung / rugi</th><th>%</th><th>Fee</th></tr>'+outcomes(P,lots*100,cost).map(o=>{const c=o.v>0.005?'up':o.v<-0.005?'dn':'warn',g=o.v<-0.005?'-':o.v>0.005?'+':'';return `<tr><td>${o.name}</td><td class="${c}">${g}RM${Math.abs(o.v).toFixed(2)}</td><td class="${c}">${g}${Math.abs(o.pct).toFixed(1)}%</td><td>${rm2(o.fee)}</td></tr>`}).join('');
+  renderOpt(cost,modal,risk,own);
   const t=backtest(B,P.I,cost,lots*100);
   if(!t.length){$('bt').textContent='Tiada isyarat lengkap dalam data ini, jadi tiada bukti untuk dinilai.';return}
   const w=t.filter(r=>r>0).length,avg=t.reduce((a,b)=>a+b,0)/t.length;
   $('bt').textContent=`${t.length} trade, ${w} untung (${Math.round(w/t.length*100)}%). Purata setiap trade ${(avg*100).toFixed(2)}%. ${t.length<20?'Bilangan terlalu sedikit untuk dipercayai.':avg>0?'Positif pada masa lalu, tetapi tidak menjamin masa depan.':'Peraturan ini rugi pada saham ini. Jangan bergantung pada isyaratnya.'}`;
+}
+function renderOpt(cost,modal,risk,own){
+  const bid=tickSize(P.entry),support=tick(P.S),cut=Math.round((support-tickSize(support-1e-9))*1000)/1000;
+  const up=Math.round((P.entry+bid)*1000)/1000;
+  const cols=[['Sistem',P.entry,P.stop],['Pilihan A',P.entry,cut],['A + entry 1 bid',up,cut]];
+  $('optnote').textContent=`Pilihan A: cut-loss 1 bid bawah sokongan ${rm(support)}. Lajur ketiga menganggap anda terbeli 1 bid lebih tinggi daripada entry. ${own>0?`Semua lajur guna ${own} lot.`:'Lot setiap lajur ikut had rugi anda.'} Sasaran jual sama untuk semua.`;
+  const res=cols.map(([name,entry,stop])=>{
+    if(!(stop>0&&stop<entry))return {name,entry,stop,bad:true};
+    const sz=sizing({entry,stop},modal,risk,cost),lots=own>0?own:sz.lots,n=lots*100;
+    const net=p=>n?position([[entry,n]],[],p,cost).net:null;
+    return {name,entry,stop,lots,value:entry*n,loss:net(stop),t1:net(P.t1),t2:net(P.t2),rr:(P.t1-entry)/(entry-stop)};
+  });
+  const cell=(o,f)=>o.bad?'<td>-</td>':f(o),m=v=>v==null?'<td>-</td>':`<td class="${tone(v)}">${money(v)}</td>`;
+  const row=(label,f)=>`<tr><td>${label}</td>${res.map(o=>cell(o,f)).join('')}</tr>`;
+  $('opt').innerHTML=`<tr><th></th>${res.map(o=>`<th>${o.name}</th>`).join('')}</tr>`
+    +`<tr><td>Entry</td>${res.map(o=>`<td>${px(o.entry)}</td>`).join('')}</tr>`
+    +`<tr><td>Cut-loss</td>${res.map(o=>`<td>${px(o.stop)}</td>`).join('')}</tr>`
+    +row('Lot',o=>`<td>${o.lots}</td>`)+row('Modal belian',o=>`<td>${rm2(o.value)}</td>`)
+    +row('Kena cut-loss',o=>m(o.loss))+row(`Jual di ${px(P.t1)}`,o=>m(o.t1))+row(`Jual di ${px(P.t2)}`,o=>m(o.t2))
+    +row('R:R sasaran 1',o=>`<td>1 : ${Math.max(0,o.rr).toFixed(1)}</td>`);
+  if(res.some(o=>o.bad))$('optnote').textContent+=' Tanda "-" bermaksud cut-loss tidak berada di bawah entry.';
 }
 function draw(){
   if(!B)return;

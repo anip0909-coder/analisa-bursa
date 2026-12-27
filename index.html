@@ -51,7 +51,8 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 label.ckl{flex-direction:row;align-items:flex-start;gap:8px;font-size:14px;color:var(--fg)}.ckl input{width:auto;flex:none;margin-top:4px}
 .cbox{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:11px/1.5 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.94}
 #ind>summary{display:inline-block;list-style:none;padding:8px 14px;border-radius:6px;border:1px solid var(--acc);color:var(--acc)}#ind>summary::-webkit-details-marker{display:none}#ind[open]>summary{background:var(--acc);color:var(--card)}
-.menu{display:flex;flex-direction:column;gap:10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-width:280px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;position:relative}#zin,#zout{min-width:44px;font-size:20px;line-height:1;padding:8px}#ind>summary{height:100%;box-sizing:border-box;font-weight:600;cursor:pointer}
+.menu{position:absolute;left:0;top:100%;z-index:5;width:min(280px,100%);box-sizing:border-box;box-shadow:0 6px 18px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-width:280px}
 details summary{cursor:pointer;font-weight:600}
 </style>
 
@@ -90,12 +91,13 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
     <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
-  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands + MA volume 20 hari</label><label style="margin-left:24px">Tetapan Bollinger<select id="bbk"><option value="2">BB (20, 2)</option><option value="1">BB Squeeze (20, 1)</option></select></label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
+  <div class="tools"><details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands + MA volume 20 hari</label><label style="margin-left:24px">Tetapan Bollinger<select id="bbk"><option value="2">BB (20, 2)</option><option value="1">BB Squeeze (20, 1)</option></select></label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details><button type="button" id="zin" aria-label="Zoom masuk">+</button><button type="button" id="zout" aria-label="Zoom keluar">−</button><button type="button" id="zreset">Reset</button></div>
+  <span class="mut" id="zinfo"></span>
   <p class="mut" id="srtext"></p>
   <p class="mut" id="bbtext" hidden></p>
   <p class="mut" id="fibpts"></p>
   <p class="mut" id="short" hidden></p>
-  <div class="row" id="zoom" style="align-items:center"><button type="button" id="zin" aria-label="Zoom masuk">＋ Zoom in</button><button type="button" id="zout" aria-label="Zoom keluar">－ Zoom out</button><button type="button" id="zreset">Reset</button><span class="mut" id="zinfo"></span></div>
+  
   <div style="position:relative"><canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas><div id="box" class="cbox" hidden></div></div>
   <label id="panwrap" hidden>Gerak ke tarikh lama / baru<input type="range" id="pan" style="padding:0"></label>
   <p class="mut">Zoom: cubit dua jari pada carta (telefon/tablet), atau tekan Ctrl sambil scroll (laptop).</p>

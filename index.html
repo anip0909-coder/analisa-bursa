@@ -90,7 +90,7 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
     <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
-  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands (20, 2)</label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
+  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands (20, 2) + MA volume 20 hari</label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
   <p class="mut" id="srtext"></p>
   <p class="mut" id="bbtext" hidden></p>
   <p class="mut" id="fibpts"></p>
@@ -800,6 +800,11 @@ function draw(){
     s.forEach((_,k)=>{const v=P.I[key][start+k];if(v==null||v<lo||v>hi){on=false;return}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true});
     g.stroke();
   }
+  if(on('showbb')){
+    g.strokeStyle=col('--fg');g.lineWidth=1.5;g.beginPath();let von=false;
+    s.forEach((_,k)=>{const v=P.I.v20[start+k];if(v==null){von=false;return}const vy=H-v/vmax*(H-PH-14);von?g.lineTo(X(k),vy):g.moveTo(X(k),vy);von=true});
+    g.stroke();g.lineWidth=1;g.fillStyle=col('--fg');g.fillText('MA vol 20',4,PH+10);
+  }
   const used=[];
   if(on('showsr')){
     for(const z of zonesOf(P,B[B.length-1].c)){
@@ -853,7 +858,7 @@ function draw(){
     for(const [key,c] of [['s20','--s20'],['s50','--s50'],['s200','--s200']]){const v=P.I[key][gi];if(v==null||v<lo||v>hi)continue;g.fillStyle=col(c);g.beginPath();g.arc(hx,y(v),3.5,0,7);g.fill()}
     const ch=gi?(d.c/B[gi-1].c-1)*100:null,r=P.I.rsi[gi],vol=d.v>=1e6?(d.v/1e6).toFixed(2)+'M':d.v>=1e3?(d.v/1e3).toFixed(1)+'K':String(d.v);
     const line=(n,v,c)=>`<div${c?` style="color:var(${c})"`:''}>${n}: ${v}</div>`;
-    box.innerHTML=`<div><b>${fmtD(d.t)}</b></div>`+line('Harga (tutup)',f(d.c)+(ch==null?'':` (${ch>=0?'+':''}${ch.toFixed(1)}%)`))+line('Buka',f(d.o))+line('Tinggi',f(d.h))+line('Rendah',f(d.l))+line('Vol',vol)+line('RSI',r==null?'-':r.toFixed(1))+(on('showbb')?line('BB atas',f(P.I.bb.up[gi]),'--acc')+line('BB bawah',f(P.I.bb.lo[gi]),'--acc'):'')+line('MA20',f(P.I.s20[gi]),'--s20')+line('MA50',f(P.I.s50[gi]),'--s50')+line('MA200',f(P.I.s200[gi]),'--s200');
+    box.innerHTML=`<div><b>${fmtD(d.t)}</b></div>`+line('Harga (tutup)',f(d.c)+(ch==null?'':` (${ch>=0?'+':''}${ch.toFixed(1)}%)`))+line('Buka',f(d.o))+line('Tinggi',f(d.h))+line('Rendah',f(d.l))+line('Vol',vol)+(on('showbb')&&P.I.v20[gi]!=null?line('Vol MA20',(P.I.v20[gi]/1e6>=1?(P.I.v20[gi]/1e6).toFixed(2)+'M':(P.I.v20[gi]/1e3).toFixed(1)+'K')+` (${(d.v/P.I.v20[gi]).toFixed(1)}x)`):'')+line('RSI',r==null?'-':r.toFixed(1))+(on('showbb')?line('BB atas',f(P.I.bb.up[gi]),'--acc')+line('BB bawah',f(P.I.bb.lo[gi]),'--acc'):'')+line('MA20',f(P.I.s20[gi]),'--s20')+line('MA50',f(P.I.s50[gi]),'--s50')+line('MA200',f(P.I.s200[gi]),'--s200');
     // letak kotak di sebelah yang bertentangan supaya tidak menutup lilin
     const leftSide=hx>(W-PR)/2;box.style.left=leftSide?'4px':'auto';box.style.right=leftSide?'auto':(PR+4)+'px';
   }

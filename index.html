@@ -90,7 +90,7 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
     <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
-  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands (20, 2) + MA volume 20 hari</label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
+  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands + MA volume 20 hari</label><label style="margin-left:24px">Tetapan Bollinger<select id="bbk"><option value="2">(20, 2)</option><option value="1">(20, 1)</option></select></label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
   <p class="mut" id="srtext"></p>
   <p class="mut" id="bbtext" hidden></p>
   <p class="mut" id="fibpts"></p>
@@ -429,16 +429,17 @@ function drawWeek(col){
   for(const [a,c] of [[D.m10,'--s20'],[D.m30,'--s50']]){g.strokeStyle=col(c);g.beginPath();let on=false;s.forEach((_,k)=>{const v=a[start+k];if(v==null||v<lo||v>hi){on=false;return}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true});g.stroke()}
   g.lineWidth=1;
 }
-function bollinger(c){
+function bollinger(c,mult=2){
   const mid=sma(c,20),up=[],lo=[];
-  mid.forEach((m,i)=>{if(m==null){up.push(null);lo.push(null);return}const sd=Math.sqrt(c.slice(i-19,i+1).reduce((t,v)=>t+(v-m)**2,0)/20);up.push(m+2*sd);lo.push(m-2*sd)});
+  mid.forEach((m,i)=>{if(m==null){up.push(null);lo.push(null);return}const sd=Math.sqrt(c.slice(i-19,i+1).reduce((t,v)=>t+(v-m)**2,0)/20);up.push(m+mult*sd);lo.push(m-mult*sd)});
   return {mid,up,lo};
 }
 function bbText(){
   const i=B.length-1,c=B[i].c,{up,lo,mid}=P.I.bb,w=k=>(up[k]-lo[k])/mid[k]*100;
   const past=mid.map((m,k)=>m==null?null:w(k)).slice(-126).filter(v=>v!=null).sort((a,b)=>a-b);
   const narrow=w(i)<=past[Math.floor(past.length*0.2)];
-  return `Bollinger: atas ${rm(up[i])}, tengah ${rm(mid[i])}, bawah ${rm(lo[i])}. ${c>up[i]?'Harga melepasi jalur atas: sudah jauh naik.':c<lo[i]?'Harga di bawah jalur bawah: sudah jauh jatuh, tetapi boleh terus jatuh.':c>=mid[i]?'Harga di separuh atas jalur.':'Harga di separuh bawah jalur.'}${narrow?' Jalur sedang sempit, pergerakan besar mungkin menyusul (arah belum diketahui).':''}`;
+  const k=+$('bbk').value;
+  return `Bollinger (20, ${k}): atas ${rm(up[i])}, tengah ${rm(mid[i])}, bawah ${rm(lo[i])}. ${c>up[i]?(k===1?'Harga atas jalur atas: momentum naik.':'Harga melepasi jalur atas: sudah jauh naik.'):c<lo[i]?(k===1?'Harga bawah jalur bawah: momentum turun.':'Harga di bawah jalur bawah: sudah jauh jatuh, tetapi boleh terus jatuh.'):c>=mid[i]?'Harga di separuh atas jalur.':'Harga di separuh bawah jalur.'}${narrow?' Jalur sedang sempit, pergerakan besar mungkin menyusul (arah belum diketahui).':''}`;
 }
 const on=id=>$(id).checked;
 function summarise(P,b){
@@ -717,6 +718,7 @@ function render(skip){
     `Jika jatuh bawah ${rm(tick(P.S))}: sokongan pecah, jangan beli. Jika sudah pegang, patuhi stop loss.`]);
   const zs=zonesOf(P,x.c),txt=k=>zs.filter(z=>z.name[0]===k).map(z=>`${z.name} ${rm(tick(z.lo))} hingga ${rm(tick(z.hi))}`).join(', ');
   $('srtext').textContent=`Sokongan (hijau): ${txt('S')}. Rintangan (merah): ${txt('R')}.`;
+  P.I.bb=bollinger(B.map(x=>x.c),+$('bbk').value);
   $('bbtext').textContent=bbText();
   calc();checklist();draw();
 }
@@ -914,6 +916,10 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   const syncInd=()=>{$('srtext').hidden=!on('showsr');$('fibpts').hidden=!(on('showfib')||on('showext'));$('bbtext').hidden=!on('showbb')};
   try{const v=JSON.parse(localStorage.getItem('acb-ind'))||{};for(const id of IND)if(id in v)$(id).checked=v[id]}catch(e){}
   syncInd();
+  try{if(localStorage.getItem('acb-bbk')==='1')$('bbk').value='1'}catch(e){}
+  $('bbk').onchange=()=>{try{localStorage.setItem('acb-bbk',$('bbk').value)}catch(e){}
+    $('showbb').checked=true;$('showbb').onchange();
+    if(B){P.I.bb=bollinger(B.map(x=>x.c),+$('bbk').value);$('bbtext').textContent=bbText();draw()}};
   for(const id of IND)$(id).onchange=()=>{syncInd();try{localStorage.setItem('acb-ind',JSON.stringify(Object.fromEntries(IND.map(k=>[k,on(k)]))))}catch(e){}draw()};
   document.addEventListener('click',e=>{if(!$('ind').contains(e.target))$('ind').open=false});
   for(const c of document.querySelectorAll('.ck'))c.onchange=checklist;

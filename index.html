@@ -46,8 +46,8 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 .tabs{display:flex;gap:8px}.tabs button{flex:1}
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .buy{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}.buy>*{min-width:0}
-.buy.withval{grid-template-columns:1fr .7fr 1fr auto}.bv{display:block;font:15px/1.55 Inter,system-ui,sans-serif;color:var(--fg);padding:8px 0;border:1px solid transparent;white-space:nowrap}
-@media (max-width:480px){.buy.withval{grid-template-columns:1fr .8fr 1fr}.buy.withval label{justify-content:flex-end}.buy.withval .bx{grid-column:1/-1;justify-self:start;padding:4px 10px}.bv{font-size:13px}#opt{font-size:12px}#opt td,#opt th{padding:5px 2px}}
+.buy.withval{grid-template-columns:1fr .7fr 1fr 1fr auto}.bv{display:block;font:15px/1.55 Inter,system-ui,sans-serif;color:var(--fg);padding:8px 0;border:1px solid transparent;white-space:nowrap}
+@media (max-width:480px){.buy.withval{grid-template-columns:1fr 1fr}.buy.withval label{justify-content:flex-end}.buy.withval .bx{grid-column:1/-1;justify-self:start;padding:4px 10px}.bv{font-size:13px}#opt{font-size:12px}#opt td,#opt th{padding:5px 2px}}
 label.ckl{flex-direction:row;align-items:flex-start;gap:8px;font-size:14px;color:var(--fg)}.ckl input{width:auto;flex:none;margin-top:4px}
 .cbox{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:11px/1.5 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.94}
 #ind>summary{display:inline-block;list-style:none;padding:8px 14px;border-radius:6px;border:1px solid var(--acc);color:var(--acc)}#ind>summary::-webkit-details-marker{display:none}#ind[open]>summary{background:var(--acc);color:var(--card)}
@@ -621,7 +621,7 @@ function addBuy(price='',lot='',box='s_buys',label='Harga beli seunit (RM)'){
   row.innerHTML='<label>'+label+'<input class="bp" type="number" min="0" step="0.005" inputmode="decimal"></label><label>Bilangan lot<input class="bl" type="number" min="1" step="1" inputmode="numeric"></label><button type="button" class="bx">Buang</button>';
   if(box==='s_buys'){
     row.classList.add('withval');
-    row.querySelector('.bx').insertAdjacentHTML('beforebegin','<label>Nilai belian<output class="bv">-</output></label>');
+    row.querySelector('.bx').insertAdjacentHTML('beforebegin','<label>Nilai belian<output class="bv">-</output></label><label>Nilai + fee<output class="bv bf">-</output></label>');
   }
   row.querySelector('.bp').value=price;row.querySelector('.bl').value=lot;
   $(box).appendChild(row);
@@ -632,7 +632,6 @@ const px=p=>'RM'+(Math.abs(p*100-Math.round(p*100))<1e-6?p.toFixed(2):p.toFixed(
 const money=v=>(v>0.005?'+':v<-0.005?'-':'')+'RM'+Math.abs(v).toFixed(2);
 const tone=v=>v>0.005?'up':v<-0.005?'dn':'warn';
 function sim(resetSlider){
-  for(const r of $('s_buys').children){const v=parseFloat(r.querySelector('.bp').value)*Math.floor(+r.querySelector('.bl').value)*100;r.querySelector('.bv').textContent=v>0?rm2(v):'-'}
   const val=id=>{const v=parseFloat($(id).value);return v>0?v:null};
   const rows0=buyRows(),valid=rows0.map(([p,l])=>[parseFloat(p),Math.floor(+l)*100]).filter(([p,n])=>p>0&&n>0);
   const example=!valid.length,buys=example?[[1,500],[1.1,500]]:valid;
@@ -645,8 +644,10 @@ function sim(resetSlider){
   const skipped=[...rows0,...rowsS].filter(([p,l])=>(p||l)&&!(parseFloat(p)>0&&Math.floor(+l)>0)).length;
   const stop=val('s_stop'),tp=val('s_tp');
   const cp=$('s_promo').value==='1'?0:Math.max(0,+$('s_comm').value||0),pf=Math.max(0,+$('s_plat').value||0),cost=v=>moomoo(v,cp,pf).total;
+  // nilai setiap belian, tanpa dan dengan fee
+  for(const r of $('s_buys').children){const v=parseFloat(r.querySelector('.bp').value)*Math.floor(+r.querySelector('.bl').value)*100;r.querySelector('.bv').textContent=v>0?rm2(v):'-';r.querySelector('.bf').textContent=v>0?rm2(v+cost(v)):'-'}
   const avg='RM'+buy.toFixed(4).replace(/0{1,2}$/,'');
-  $('s_avg').textContent=`${example?'Contoh: ':''}${buys.length} belian, ${q/100} lot (${q} unit). Harga purata ${avg} seunit. Jumlah nilai belian ${rm2(buys.reduce((t,[p,n])=>t+p*n,0))}, sebelum fee.`;
+  $('s_avg').textContent=`${example?'Contoh: ':''}${buys.length} belian, ${q/100} lot (${q} unit). Harga purata ${avg} seunit. Jumlah nilai belian ${rm2(buys.reduce((t,[p,n])=>t+p*n,0))}; termasuk fee ${rm2(buys.reduce((t,[p,n])=>t+p*n+cost(p*n),0))}.`;
   $('s_src').textContent=(skipped?`${skipped} baris belum lengkap dan tidak dikira. `:'')+(example?'CONTOH: 5 lot pada RM1.00 dan 5 lot pada RM1.10. Isi belian anda untuk kiraan sebenar.'
     :val('s_now')?'':last?`Harga semasa diambil daripada data di tab Analisis (${$('nama').value||'tanpa nama'}, ${fmtD(last.t)}). Pastikan saham yang sama, atau isi sendiri.`:'Harga semasa belum diisi, jadi dianggap sama dengan harga belian terakhir.');
   const r=position(buys,sells,now,cost);

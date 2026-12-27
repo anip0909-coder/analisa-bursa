@@ -50,6 +50,8 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 @media (max-width:480px){.buy.withval{grid-template-columns:1fr .8fr 1fr}.buy.withval label{justify-content:flex-end}.buy.withval .bx{grid-column:1/-1;justify-self:start;padding:4px 10px}.bv{font-size:13px}#opt{font-size:12px}#opt td,#opt th{padding:5px 2px}}
 label.ckl{flex-direction:row;align-items:flex-start;gap:8px;font-size:14px;color:var(--fg)}.ckl input{width:auto;flex:none;margin-top:4px}
 .cbox{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:11px/1.5 "IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:.94}
+#ind>summary{display:inline-block;list-style:none;padding:8px 14px;border-radius:6px;border:1px solid var(--acc);color:var(--acc)}#ind>summary::-webkit-details-marker{display:none}#ind[open]>summary{background:var(--acc);color:var(--card)}
+.menu{display:flex;flex-direction:column;gap:10px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);max-width:280px}
 details summary{cursor:pointer;font-weight:600}
 </style>
 
@@ -87,8 +89,9 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
     <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
-  <button type="button" id="showsr" aria-pressed="true" style="align-self:flex-start">Zon sokongan &amp; rintangan: ON</button>
+  <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands (20, 2)</label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
   <p class="mut" id="srtext"></p>
+  <p class="mut" id="bbtext" hidden></p>
   <p class="mut" id="short" hidden></p>
   <div style="position:relative"><canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas><div id="box" class="cbox" hidden></div></div>
   <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun. Pada skrin kecil, tempoh panjang dipaparkan sebagai garisan harga tutup.</span></div>
@@ -104,7 +107,7 @@ details summary{cursor:pointer;font-weight:600}
   <canvas id="ca" class="sub" role="img" aria-label="Graf ADX, +DI dan -DI"></canvas>
   <div class="legend"><span><b style="background:var(--fg)"></b>ADX</span><span><b style="background:var(--up)"></b>+DI</span><span><b style="background:var(--dn)"></b>-DI</span><span>Atas 25 = trend kuat</span></div>
   <p id="adxtext"></p>
-  <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="showfib" checked style="width:auto">Tunjuk garis Fibo retracement pada carta harga</label>
+  
   <p class="tip" id="tip">Gerakkan cursor (atau sentuh dan seret) pada carta untuk lihat butiran setiap lilin.</p>
 </section>
 
@@ -422,6 +425,18 @@ function drawWeek(col){
   for(const [a,c] of [[D.m10,'--s20'],[D.m30,'--s50']]){g.strokeStyle=col(c);g.beginPath();let on=false;s.forEach((_,k)=>{const v=a[start+k];if(v==null||v<lo||v>hi){on=false;return}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true});g.stroke()}
   g.lineWidth=1;
 }
+function bollinger(c){
+  const mid=sma(c,20),up=[],lo=[];
+  mid.forEach((m,i)=>{if(m==null){up.push(null);lo.push(null);return}const sd=Math.sqrt(c.slice(i-19,i+1).reduce((t,v)=>t+(v-m)**2,0)/20);up.push(m+2*sd);lo.push(m-2*sd)});
+  return {mid,up,lo};
+}
+function bbText(){
+  const i=B.length-1,c=B[i].c,{up,lo,mid}=P.I.bb,w=k=>(up[k]-lo[k])/mid[k]*100;
+  const past=mid.map((m,k)=>m==null?null:w(k)).slice(-126).filter(v=>v!=null).sort((a,b)=>a-b);
+  const narrow=w(i)<=past[Math.floor(past.length*0.2)];
+  return `Bollinger: atas ${rm(up[i])}, tengah ${rm(mid[i])}, bawah ${rm(lo[i])}. ${c>up[i]?'Harga melepasi jalur atas: sudah jauh naik.':c<lo[i]?'Harga di bawah jalur bawah: sudah jauh jatuh, tetapi boleh terus jatuh.':c>=mid[i]?'Harga di separuh atas jalur.':'Harga di separuh bawah jalur.'}${narrow?' Jalur sedang sempit, pergerakan besar mungkin menyusul (arah belum diketahui).':''}`;
+}
+const on=id=>$(id).checked;
 function summarise(P,b){
   const I=P.I,i=b.length-1,x=b[i],rows=[];
   const add=(name,read,sig)=>rows.push({name,read,sig});
@@ -474,7 +489,7 @@ function indicators(b){
   const c=b.map(x=>x.c);
   const tr=b.map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-c[i-1]),Math.abs(x.l-c[i-1])):x.h-x.l);
   const g=wilder(c.map((x,i)=>i?Math.max(x-c[i-1],0):0),14),ls=wilder(c.map((x,i)=>i?Math.max(c[i-1]-x,0):0),14);
-  return {adx:adxOf(b),st:stochOf(b),macd:macdOf(c),s20:sma(c,20),s50:sma(c,50),s200:sma(c,200),v20:sma(b.map(x=>x.v),20),atr:wilder(tr,14),
+  return {bb:bollinger(c),adx:adxOf(b),st:stochOf(b),macd:macdOf(c),s20:sma(c,20),s50:sma(c,50),s200:sma(c,200),v20:sma(b.map(x=>x.v),20),atr:wilder(tr,14),
     rsi:g.map((x,i)=>x==null?null:ls[i]===0?(x===0?50:100):100-100/(1+x/ls[i]))};
 }
 const tickSize=p=>p<1?0.005:p<10?0.01:p<100?0.02:0.1;
@@ -698,6 +713,7 @@ function render(skip){
     `Jika jatuh bawah ${rm(tick(P.S))}: sokongan pecah, jangan beli. Jika sudah pegang, patuhi stop loss.`]);
   const zs=zonesOf(P,x.c),txt=k=>zs.filter(z=>z.name[0]===k).map(z=>`${z.name} ${rm(tick(z.lo))} hingga ${rm(tick(z.hi))}`).join(', ');
   $('srtext').textContent=`Sokongan (hijau): ${txt('S')}. Rintangan (merah): ${txt('R')}.`;
+  $('bbtext').textContent=bbText();
   calc();checklist();draw();
 }
 function calc(){
@@ -747,6 +763,8 @@ function draw(){
   const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n).trim();
   const start=Math.max(0,B.length-view),s=B.slice(start),n=s.length,PR=58,PH=H*0.76,w=(W-PR)/n;
   let lo=Math.min(...s.map(x=>x.l),P.stop),hi=Math.max(...s.map(x=>x.h),P.t2);
+  if(on('showbb'))for(let k=start;k<B.length;k++){const u=P.I.bb.up[k];if(u!=null){hi=Math.max(hi,u);lo=Math.min(lo,P.I.bb.lo[k])}}
+  if(on('showext')&&P.fib)for(const e of P.fib.ext){hi=Math.max(hi,e.p);lo=Math.min(lo,e.p)}
   const pad=(hi-lo)*0.05;lo-=pad;hi+=pad;
   const y=p=>PH-(p-lo)/(hi-lo)*PH,X=k=>k*w+w/2,vmax=Math.max(...s.map(x=>x.v),1);
   $('short').hidden=B.length>=view-20;
@@ -764,13 +782,22 @@ function draw(){
     if(up&&bw>3)g.strokeRect(X(k)-bw/2,top,bw,Math.max(1,bot-top));else g.fillRect(X(k)-bw/2,top,bw,Math.max(1,bot-top));
     g.globalAlpha=0.45;const vh=d.v/vmax*(H-PH-14);g.fillRect(X(k)-bw/2,H-vh,bw,vh);g.globalAlpha=1;
   });
+  if(on('showbb')){
+    const {up,lo:low}=P.I.bb,idx=s.map((_,k)=>k).filter(k=>up[start+k]!=null);
+    if(idx.length){
+      g.beginPath();idx.forEach((k,j)=>j?g.lineTo(X(k),y(up[start+k])):g.moveTo(X(k),y(up[start+k])));
+      for(const k of [...idx].reverse())g.lineTo(X(k),y(low[start+k]));
+      g.fillStyle=col('--acc');g.globalAlpha=0.1;g.fill();g.globalAlpha=1;g.strokeStyle=col('--acc');g.lineWidth=1;
+      for(const a of [up,low]){g.beginPath();idx.forEach((k,j)=>j?g.lineTo(X(k),y(a[start+k])):g.moveTo(X(k),y(a[start+k])));g.stroke()}
+    }
+  }
   for(const [key,c] of [['s20','--s20'],['s50','--s50'],['s200','--s200']]){
     g.strokeStyle=col(c);g.lineWidth=1.5;g.beginPath();let on=false;
     s.forEach((_,k)=>{const v=P.I[key][start+k];if(v==null||v<lo||v>hi){on=false;return}on?g.lineTo(X(k),y(v)):g.moveTo(X(k),y(v));on=true});
     g.stroke();
   }
   const used=[];
-  if($('showsr').getAttribute('aria-pressed')==='true'){
+  if(on('showsr')){
     for(const z of zonesOf(P,B[B.length-1].c)){
       if(z.hi<lo||z.lo>hi)continue;
       const top=Math.max(0,y(z.hi)),bot=Math.min(PH,y(z.lo));
@@ -778,7 +805,12 @@ function draw(){
       g.textAlign='center';g.fillText(`${z.name} ${z.p.toFixed(z.p<1?3:2)}`,(W-PR)*0.6,(top+bot)/2);g.textAlign='left';
     }
   }
-  if($('showfib').checked&&P.fib){
+  if(on('showext')&&P.fib){
+    g.strokeStyle=g.fillStyle=col('--s50');g.setLineDash([8,3,2,3]);
+    for(const e of P.fib.ext){g.beginPath();g.moveTo(0,y(e.p));g.lineTo(W-PR,y(e.p));g.stroke();g.textAlign='right';g.fillText(`Ext ${pc(e.r)} ${e.p.toFixed(e.p<1?3:2)}`,(W-PR)*0.85,y(e.p)-7);g.textAlign='left'}
+    g.setLineDash([]);
+  }
+  if(on('showfib')&&P.fib){
     g.strokeStyle=g.fillStyle=col('--warn');g.setLineDash([2,4]);
     for(const f of P.fib.ret){if(f.p<lo||f.p>hi)continue;g.beginPath();g.moveTo(0,y(f.p));g.lineTo(W-PR,y(f.p));g.stroke();g.textAlign='right';g.fillText(pc(f.r),W-PR-2,y(f.p)-7);g.textAlign='left'}
     g.setLineDash([]);
@@ -797,7 +829,7 @@ function draw(){
     for(const [key,c] of [['s20','--s20'],['s50','--s50'],['s200','--s200']]){const v=P.I[key][gi];if(v==null||v<lo||v>hi)continue;g.fillStyle=col(c);g.beginPath();g.arc(hx,y(v),3.5,0,7);g.fill()}
     const ch=gi?(d.c/B[gi-1].c-1)*100:null,r=P.I.rsi[gi],vol=d.v>=1e6?(d.v/1e6).toFixed(2)+'M':d.v>=1e3?(d.v/1e3).toFixed(1)+'K':String(d.v);
     const line=(n,v,c)=>`<div${c?` style="color:var(${c})"`:''}>${n}: ${v}</div>`;
-    box.innerHTML=`<div><b>${fmtD(d.t)}</b></div>`+line('Harga (tutup)',f(d.c)+(ch==null?'':` (${ch>=0?'+':''}${ch.toFixed(1)}%)`))+line('Buka',f(d.o))+line('Tinggi',f(d.h))+line('Rendah',f(d.l))+line('Vol',vol)+line('RSI',r==null?'-':r.toFixed(1))+line('MA20',f(P.I.s20[gi]),'--s20')+line('MA50',f(P.I.s50[gi]),'--s50')+line('MA200',f(P.I.s200[gi]),'--s200');
+    box.innerHTML=`<div><b>${fmtD(d.t)}</b></div>`+line('Harga (tutup)',f(d.c)+(ch==null?'':` (${ch>=0?'+':''}${ch.toFixed(1)}%)`))+line('Buka',f(d.o))+line('Tinggi',f(d.h))+line('Rendah',f(d.l))+line('Vol',vol)+line('RSI',r==null?'-':r.toFixed(1))+(on('showbb')?line('BB atas',f(P.I.bb.up[gi]),'--acc')+line('BB bawah',f(P.I.bb.lo[gi]),'--acc'):'')+line('MA20',f(P.I.s20[gi]),'--s20')+line('MA50',f(P.I.s50[gi]),'--s50')+line('MA200',f(P.I.s200[gi]),'--s200');
     // letak kotak di sebelah yang bertentangan supaya tidak menutup lilin
     const leftSide=hx>(W-PR)/2;box.style.left=leftSide?'4px':'auto';box.style.right=leftSide?'auto':(PR+4)+'px';
   }
@@ -849,11 +881,13 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   for(const id of ['c','cm','cr','cs','ca']){$(id).onpointermove=move;$(id).onpointerdown=move;$(id).onpointerleave=e=>{if(e.pointerType==='mouse'){hover=null;draw()}}}
   document.addEventListener('pointerdown',e=>{if(hover!=null&&e.target.tagName!=='CANVAS'){hover=null;draw()}});
   $('fibn').onchange=()=>{if(B)render(lastSkip)};
-  $('showfib').onchange=draw;
+  const IND=['showsr','showbb','showfib','showext'];
+  const syncInd=()=>{$('srtext').hidden=!on('showsr');$('bbtext').hidden=!on('showbb')};
+  try{const v=JSON.parse(localStorage.getItem('acb-ind'))||{};for(const id of IND)if(id in v)$(id).checked=v[id]}catch(e){}
+  syncInd();
+  for(const id of IND)$(id).onchange=()=>{syncInd();try{localStorage.setItem('acb-ind',JSON.stringify(Object.fromEntries(IND.map(k=>[k,on(k)]))))}catch(e){}draw()};
+  document.addEventListener('click',e=>{if(!$('ind').contains(e.target))$('ind').open=false});
   for(const c of document.querySelectorAll('.ck'))c.onchange=checklist;
-  const setSR=on=>{$('showsr').setAttribute('aria-pressed',on);$('showsr').textContent='Zon sokongan & rintangan: '+(on?'ON':'OFF');$('srtext').hidden=!on};
-  try{if(localStorage.getItem('acb-sr')==='0')setSR(false)}catch(e){}
-  $('showsr').onclick=()=>{const on=$('showsr').getAttribute('aria-pressed')!=='true';setSR(on);try{localStorage.setItem('acb-sr',on?'1':'0')}catch(e){}draw()};
   addEventListener('resize',draw);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
   new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});

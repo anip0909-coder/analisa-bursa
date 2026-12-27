@@ -93,6 +93,7 @@ details summary{cursor:pointer;font-weight:600}
   <details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands (20, 2)</label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details>
   <p class="mut" id="srtext"></p>
   <p class="mut" id="bbtext" hidden></p>
+  <p class="mut" id="fibpts"></p>
   <p class="mut" id="short" hidden></p>
   <div style="position:relative"><canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas><div id="box" class="cbox" hidden></div></div>
   <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun. Pada skrin kecil, tempoh panjang dipaparkan sebagai garisan harga tutup.</span></div>
@@ -824,6 +825,26 @@ function draw(){
     g.fillText(`${name} ${p.toFixed(p<1?3:2)}`,4,Math.max(7,ty));
   }
   g.lineWidth=1;
+  // titik A, B, C yang digunakan oleh Fibo
+  const F=P.fib,showR=on('showfib'),showE=on('showext');
+  $('fibpts').hidden=!(F&&(showR||showE));
+  if(F&&(showR||showE)){
+    const pts=[['A',F.up?F.L:F.H,F.up?F.tL:F.tH,!F.up],['B',F.up?F.H:F.L,F.up?F.tH:F.tL,F.up]];
+    if(showE&&F.C!=null)pts.push(['C',F.C,F.tC,!F.up]);
+    const vis=pts.map(([n,v,t,top])=>{const k=s.findIndex(d=>d.t===t);return k<0?null:{n,v,top,x:X(k),y:y(v)}});
+    const shown=vis.filter(Boolean);
+    g.strokeStyle=col('--fg');g.lineWidth=1.2;g.setLineDash([4,3]);g.beginPath();
+    for(let k=1;k<vis.length;k++)if(vis[k-1]&&vis[k]){g.moveTo(vis[k-1].x,vis[k-1].y);g.lineTo(vis[k].x,vis[k].y)}
+    g.stroke();g.setLineDash([]);
+    for(const q of shown){
+      const text=`${q.n} ${q.v.toFixed(q.v<1?3:2)}`,tw=g.measureText(text).width+8;
+      const bx=Math.min(Math.max(q.x-tw/2,0),W-PR-tw),by=Math.min(Math.max(q.top?q.y-22:q.y+6,0),PH-16);
+      g.fillStyle=col('--fg');g.beginPath();g.arc(q.x,q.y,4,0,7);g.fill();g.fillRect(bx,by,tw,16);
+      g.fillStyle=col('--card');g.fillText(text,bx+4,by+8);
+    }
+    const desc=pts.map(([n,v,t])=>`${n} = ${rm(v)} (${fmtD(t)})`).join(', ');
+    $('fibpts').textContent=`Titik Fibo: ${desc}. Retracement guna A dan B${showE?(F.C!=null?'; extension guna A, B dan C':'; extension belum boleh dikira kerana titik C belum wujud'):''}.${shown.length<pts.length?' Ada titik di luar paparan carta; pilih tempoh carta yang lebih panjang.':''}`;
+  }
   const box=$('box');box.hidden=!(hover!=null&&s[hover]);
   if(!box.hidden){
     const d=s[hover],gi=start+hover,f=v=>v==null?'-':v.toFixed(v<1?3:2),hx=X(hover),hy=y(d.c);
@@ -885,7 +906,7 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   document.addEventListener('pointerdown',e=>{if(hover!=null&&e.target.tagName!=='CANVAS'){hover=null;draw()}});
   $('fibn').onchange=()=>{if(B)render(lastSkip)};
   const IND=['showsr','showbb','showfib','showext'];
-  const syncInd=()=>{$('srtext').hidden=!on('showsr');$('bbtext').hidden=!on('showbb')};
+  const syncInd=()=>{$('srtext').hidden=!on('showsr');$('fibpts').hidden=!(on('showfib')||on('showext'));$('bbtext').hidden=!on('showbb')};
   try{const v=JSON.parse(localStorage.getItem('acb-ind'))||{};for(const id of IND)if(id in v)$(id).checked=v[id]}catch(e){}
   syncInd();
   for(const id of IND)$(id).onchange=()=>{syncInd();try{localStorage.setItem('acb-ind',JSON.stringify(Object.fromEntries(IND.map(k=>[k,on(k)]))))}catch(e){}draw()};

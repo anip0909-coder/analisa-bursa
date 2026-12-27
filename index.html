@@ -95,7 +95,10 @@ details summary{cursor:pointer;font-weight:600}
   <p class="mut" id="bbtext" hidden></p>
   <p class="mut" id="fibpts"></p>
   <p class="mut" id="short" hidden></p>
+  <div class="row" id="zoom" style="align-items:center"><button type="button" id="zin" aria-label="Zoom masuk">＋ Zoom in</button><button type="button" id="zout" aria-label="Zoom keluar">－ Zoom out</button><button type="button" id="zreset">Reset</button><span class="mut" id="zinfo"></span></div>
   <div style="position:relative"><canvas id="c" role="img" aria-label="Carta candlestick dengan purata bergerak, entry, sasaran dan stop loss"></canvas><div id="box" class="cbox" hidden></div></div>
+  <label id="panwrap" hidden>Gerak ke tarikh lama / baru<input type="range" id="pan" style="padding:0"></label>
+  <p class="mut">Zoom: cubit dua jari pada carta (telefon/tablet), atau tekan Ctrl sambil scroll (laptop).</p>
   <div class="legend"><span><b style="background:var(--s20)"></b>Purata 20 hari</span><span><b style="background:var(--s50)"></b>Purata 50 hari</span><span><b style="background:var(--s200)"></b>Purata 200 hari</span><span>Lilin kosong = naik, lilin penuh = turun. Pada skrin kecil, tempoh panjang dipaparkan sebagai garisan harga tutup.</span></div>
   <h3>MACD (12, 26, 9)</h3>
   <canvas id="cm" class="sub" role="img" aria-label="Graf MACD, garis isyarat dan histogram"></canvas>
@@ -677,7 +680,15 @@ function showTab(name){
   for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.tab===name);
   if(name==='simulasi')sim(true);else draw();
 }
-let B=null,P=null,view=126,hover=null,isDemo=false;
+let B=null,P=null,view=126,off=0,hover=null,isDemo=false;
+// tetingkap lilin yang dipaparkan: view = bilangan lilin, off = berapa hari dari hujung
+const windowOf=()=>{const n=Math.min(view,B.length);off=Math.max(0,Math.min(off,B.length-n));return {n,start:B.length-off-n,end:B.length-off}};
+function zoom(factor,f=1){
+  if(!B)return;
+  const w=windowOf(),n=Math.max(Math.min(20,B.length),Math.min(B.length,Math.round(w.n*factor)));
+  if(n===w.n)return;
+  const start=Math.round(w.start+f*w.n-f*n);view=n;off=B.length-start-n;hover=null;draw();
+}
 const fmtD=t=>new Date(t).toLocaleDateString('ms-MY',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 function li(id,arr){$(id).innerHTML='';for(const s of arr){const e=document.createElement('li');e.textContent=s;$(id).appendChild(e)}}
 let lastSkip=0;
@@ -768,10 +779,15 @@ function draw(){
   cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);
   const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n).trim();
-  const start=Math.max(0,B.length-view),s=B.slice(start),n=s.length,PR=58,PH=H*0.76,w=(W-PR)/n;
-  let lo=Math.min(...s.map(x=>x.l),P.stop),hi=Math.max(...s.map(x=>x.h),P.t2);
-  if(on('showbb'))for(let k=start;k<B.length;k++){const u=P.I.bb.up[k];if(u!=null){hi=Math.max(hi,u);lo=Math.min(lo,P.I.bb.lo[k])}}
-  if(on('showext')&&P.fib)for(const e of P.fib.ext){hi=Math.max(hi,e.p);lo=Math.min(lo,e.p)}
+  const {start,end,n}=windowOf(),s=B.slice(start,end),PR=58,PH=H*0.76,w=(W-PR)/n;
+  // bila di-zoom atau digerakkan, paksi harga ikut lilin yang nampak sahaja
+  const preset=off===0&&[63,126,252,504].includes(view);
+  for(const b of $('range').children)b.setAttribute('aria-pressed',off===0&&+b.dataset.n===view);
+  $('zinfo').textContent=`${n} lilin: ${fmtD(s[0].t)} hingga ${fmtD(s[s.length-1].t)}`;
+  const pan=$('pan');$('panwrap').hidden=B.length<=n;pan.max=B.length-n;pan.value=B.length-n-off;
+  let lo=Math.min(...s.map(x=>x.l),preset?P.stop:Infinity),hi=Math.max(...s.map(x=>x.h),preset?P.t2:-Infinity);
+  if(on('showbb'))for(let k=start;k<end;k++){const u=P.I.bb.up[k];if(u!=null){hi=Math.max(hi,u);lo=Math.min(lo,P.I.bb.lo[k])}}
+  if(preset&&on('showext')&&P.fib)for(const e of P.fib.ext){hi=Math.max(hi,e.p);lo=Math.min(lo,e.p)}
   const pad=(hi-lo)*0.05;lo-=pad;hi+=pad;
   const y=p=>PH-(p-lo)/(hi-lo)*PH,X=k=>k*w+w/2,vmax=Math.max(...s.map(x=>x.v),1);
   $('short').hidden=B.length>=view-20;
@@ -819,7 +835,7 @@ function draw(){
   }
   if(on('showext')&&P.fib){
     g.strokeStyle=g.fillStyle=col('--s50');g.setLineDash([8,3,2,3]);
-    for(const e of P.fib.ext){g.beginPath();g.moveTo(0,y(e.p));g.lineTo(W-PR,y(e.p));g.stroke();g.textAlign='right';g.fillText(`Ext ${pc(e.r)} ${e.p.toFixed(e.p<1?3:2)}`,(W-PR)*0.85,y(e.p)-7);g.textAlign='left'}
+    for(const e of P.fib.ext){if(e.p<lo||e.p>hi)continue;g.beginPath();g.moveTo(0,y(e.p));g.lineTo(W-PR,y(e.p));g.stroke();g.textAlign='right';g.fillText(`Ext ${pc(e.r)} ${e.p.toFixed(e.p<1?3:2)}`,(W-PR)*0.85,y(e.p)-7);g.textAlign='left'}
     g.setLineDash([]);
   }
   if(on('showfib')&&P.fib){
@@ -828,6 +844,7 @@ function draw(){
     g.setLineDash([]);
   }
   for(const [name,p,c] of [['Entry',P.entry,'--acc'],['Stop',P.stop,'--dn'],['Jual 1',P.t1,'--up'],['Jual 2',P.t2,'--up']]){
+    if(p<lo||p>hi)continue;
     g.strokeStyle=g.fillStyle=col(c);g.setLineDash([6,4]);g.beginPath();g.moveTo(0,y(p));g.lineTo(W-PR,y(p));g.stroke();g.setLineDash([]);
     let ty=y(p)-8;while(used.some(u=>Math.abs(u-ty)<12))ty-=12;used.push(ty);
     g.fillText(`${name} ${p.toFixed(p<1?3:2)}`,4,Math.max(7,ty));
@@ -865,17 +882,17 @@ function draw(){
     // letak kotak di sebelah yang bertentangan supaya tidak menutup lilin
     const leftSide=hx>(W-PR)/2;box.style.left=leftSide?'4px':'auto';box.style.right=leftSide?'auto':(PR+4)+'px';
   }
-  panel('cm',start,col);panel('cr',start,col);panel('cs',start,col);panel('ca',start,col);drawWeek(col);
+  for(const id of ['cm','cr','cs','ca'])panel(id,start,col);drawWeek(col);
 }
 function panel(id,start,col){
   const cv=$(id),W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1;
   cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);g.font='11px "IBM Plex Mono",monospace';g.textBaseline='middle';
-  const n=B.length-start,PR=58,w=(W-PR)/n,X=k=>k*w+w/2,isR=id!=='cm',isS=id==='cs',isA=id==='ca',I=P.I;
+  const {n,end}=windowOf(),PR=58,w=(W-PR)/n,X=k=>k*w+w/2,isR=id!=='cm',isS=id==='cs',isA=id==='ca',I=P.I;
   const lines=isA?[[I.adx.adx,'--fg'],[I.adx.pdi,'--up'],[I.adx.mdi,'--dn']]:isS?[[I.st.k,'--acc'],[I.st.d,'--s20']]:isR?[[I.rsi,'--s50']]:[[I.macd.m,'--acc'],[I.macd.sg,'--s20']];
   let lo=0,hi=100;
-  if(!isR){const all=[I.macd.m,I.macd.sg,I.macd.hist].flatMap(a=>a.slice(start)).filter(v=>v!=null);const mx=Math.max(...all.map(Math.abs),0.001)*1.1;lo=-mx;hi=mx}
-  if(isA)hi=Math.max(50,...lines.flatMap(l=>l[0].slice(start)).filter(v=>v!=null))*1.05;
+  if(!isR){const all=[I.macd.m,I.macd.sg,I.macd.hist].flatMap(a=>a.slice(start,end)).filter(v=>v!=null);const mx=Math.max(...all.map(Math.abs),0.001)*1.1;lo=-mx;hi=mx}
+  if(isA)hi=Math.max(50,...lines.flatMap(l=>l[0].slice(start,end)).filter(v=>v!=null))*1.05;
   const y=v=>6+(hi-v)/(hi-lo)*(H-12);
   for(const v of isA?[0,25,50]:isS?[20,50,80]:isR?[30,50,70]:[lo/1.1,0,hi/1.1]){g.strokeStyle=col('--line');g.setLineDash(isR&&v!==50?[5,4]:[]);g.beginPath();g.moveTo(0,y(v));g.lineTo(W-PR,y(v));g.stroke();g.fillStyle=col('--mut');g.fillText(isR?String(v):v.toFixed(3),W-PR+6,y(v))}
   g.setLineDash([]);
@@ -886,7 +903,7 @@ function panel(id,start,col){
 }
 function run(){
   $('err').textContent='';
-  hover=null;
+  hover=null;off=0;
   for(const c of document.querySelectorAll('.ck'))c.checked=false;
   try{const r=parse($('data').value);B=r.bars;render(r.skip);
     if(!isDemo)try{localStorage.setItem('acb',JSON.stringify({n:$('nama').value,d:$('data').value}))}catch(e){}
@@ -908,8 +925,19 @@ if(typeof document!=='undefined'&&document.getElementById('go')){
   $('demo').onclick=()=>{isDemo=true;$('data').value=demoCSV();$('nama').value='';run()};
   $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{isDemo=false;$('data').value=r.result;$('nama').value=f.name.replace(/\.\w+$/,'');run()};r.readAsText(f)};
   ['modal','risk','mylot'].forEach(id=>$(id).oninput=calc);
-  $('range').onclick=e=>{const n=e.target.dataset.n;if(!n)return;view=+n;hover=null;[...$('range').children].forEach(c=>c.setAttribute('aria-pressed',c===e.target));draw()};
-  const move=e=>{if(!B)return;const r=e.currentTarget.getBoundingClientRect(),n=Math.min(view,B.length),k=Math.floor((e.clientX-r.left)/((r.width-58)/n));if(k<0||k>=n)return;hover=k;const gi=B.length-n+k,av=P.I.adx.adx[gi],kv=P.I.st.k[gi],d=B[gi],mv=P.I.macd.m[gi],rv=P.I.rsi[gi];$('tip').textContent=`${fmtD(d.t)} · Buka ${d.o.toFixed(3)} · Tinggi ${d.h.toFixed(3)} · Rendah ${d.l.toFixed(3)} · Tutup ${d.c.toFixed(3)} · Vol ${d.v.toLocaleString('en-MY')} · MACD ${mv==null?'-':mv.toFixed(3)} · RSI ${rv==null?'-':rv.toFixed(0)} · Stoch %K ${kv==null?'-':kv.toFixed(0)} · ADX ${av==null?'-':av.toFixed(0)}`;draw()};
+  $('range').onclick=e=>{const n=e.target.dataset.n;if(!n)return;view=+n;off=0;hover=null;[...$('range').children].forEach(c=>c.setAttribute('aria-pressed',c===e.target));draw()};
+  const touches=new Map();let pinch=0;
+  const spread=()=>{const [a,b]=[...touches.values()];return {d:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2}};
+  const frac=x=>{const r=$('c').getBoundingClientRect();return Math.max(0,Math.min(1,(x-r.left)/(r.width-58)))};
+  const cv=$('c');
+  cv.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touches.size===2){pinch=spread().d;hover=null;draw()}});
+  cv.addEventListener('pointermove',e=>{if(!touches.has(e.pointerId))return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(touches.size===2){const q=spread();if(q.d>0&&Math.abs(q.d/pinch-1)>0.06){zoom(pinch/q.d,frac(q.x));pinch=q.d}}});
+  for(const t of ['pointerup','pointercancel','pointerleave'])cv.addEventListener(t,e=>touches.delete(e.pointerId));
+  cv.addEventListener('wheel',e=>{if(!e.ctrlKey||!B)return;e.preventDefault();zoom(e.deltaY>0?1.15:1/1.15,frac(e.clientX))},{passive:false});
+  $('zin').onclick=()=>zoom(1/1.4);$('zout').onclick=()=>zoom(1.4);
+  $('zreset').onclick=()=>{view=126;off=0;hover=null;draw()};
+  $('pan').oninput=()=>{off=+$('pan').max-+$('pan').value;hover=null;draw()};
+  const move=e=>{if(!B||touches.size>1)return;const r=e.currentTarget.getBoundingClientRect(),{n,start}=windowOf(),k=Math.floor((e.clientX-r.left)/((r.width-58)/n));if(k<0||k>=n)return;hover=k;const gi=start+k,av=P.I.adx.adx[gi],kv=P.I.st.k[gi],d=B[gi],mv=P.I.macd.m[gi],rv=P.I.rsi[gi];$('tip').textContent=`${fmtD(d.t)} · Buka ${d.o.toFixed(3)} · Tinggi ${d.h.toFixed(3)} · Rendah ${d.l.toFixed(3)} · Tutup ${d.c.toFixed(3)} · Vol ${d.v.toLocaleString('en-MY')} · MACD ${mv==null?'-':mv.toFixed(3)} · RSI ${rv==null?'-':rv.toFixed(0)} · Stoch %K ${kv==null?'-':kv.toFixed(0)} · ADX ${av==null?'-':av.toFixed(0)}`;draw()};
   for(const id of ['c','cm','cr','cs','ca']){$(id).onpointermove=move;$(id).onpointerdown=move;$(id).onpointerleave=e=>{if(e.pointerType==='mouse'){hover=null;draw()}}}
   document.addEventListener('pointerdown',e=>{if(hover!=null&&e.target.tagName!=='CANVAS'){hover=null;draw()}});
   $('fibn').onchange=()=>{if(B)render(lastSkip)};

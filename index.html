@@ -67,7 +67,7 @@ details summary{cursor:pointer;font-weight:600}
 <section>
   <h2>1. Masukkan data saham</h2>
   <ol class="mut">
-    <li>Buka Investing.com, cari saham (contoh: Maybank), pilih tab <b>Historical Data</b>, tempoh <b>Daily</b>. Tetapkan julat tarikh 2 tahun untuk paparan penuh (minimum 60 hari dagangan).</li>
+    <li>Buka Investing.com, cari saham (contoh: Maybank), pilih tab <b>Historical Data</b>, tempoh <b>Daily</b>. Tetapkan julat tarikh 4 tahun untuk paparan penuh (minimum 60 hari dagangan).</li>
     <li>Highlight jadual, copy, tampal di bawah (dengan atau tanpa baris tajuk). Fail CSV dengan lajur Date, Open, High, Low, Close, Volume pun boleh.</li>
   </ol>
   <p class="mut">Guna TradingView? Buka carta saham pada tempoh <b>1D</b>, pastikan indikator Volume ada, pilih <b>Export chart data</b> (pelan berbayar), kemudian muat naik fail CSV itu di bawah.</p>
@@ -90,7 +90,7 @@ details summary{cursor:pointer;font-weight:600}
 
 <section>
   <div class="row" style="justify-content:space-between;align-items:center"><h2>Carta</h2>
-    <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button></div></div>
+    <div class="row" id="range"><button data-n="63">3 bulan</button><button data-n="126" aria-pressed="true">6 bulan</button><button data-n="252">1 tahun</button><button data-n="504">2 tahun</button><button data-n="1008">4 tahun</button></div></div>
   <div class="tools"><details id="ind"><summary>Indicator ▾</summary><div class="menu"><label class="ckl"><input type="checkbox" id="showsr" checked>Zon sokongan &amp; rintangan</label><label class="ckl"><input type="checkbox" id="showbb">Bollinger Bands + MA volume 20 hari</label><label style="margin-left:24px">Tetapan Bollinger<select id="bbk"><option value="2">BB (20, 2)</option><option value="1">BB Squeeze (20, 1)</option></select></label><label class="ckl"><input type="checkbox" id="showfib" checked>Fibo retracement</label><label class="ckl"><input type="checkbox" id="showext">Fibo extension (3 titik)</label></div></details><button type="button" id="zin" aria-label="Zoom masuk">+</button><button type="button" id="zout" aria-label="Zoom keluar">−</button><button type="button" id="zreset">Reset</button></div>
   <span class="mut" id="zinfo"></span>
   <p class="mut" id="srtext"></p>
@@ -133,7 +133,7 @@ details summary{cursor:pointer;font-weight:600}
 
 <section>
   <h2>Fibonacci retracement dan extension</h2>
-  <label style="max-width:220px">Ayunan (swing) diambil daripada<select id="fibn"><option value="63">3 bulan terakhir</option><option value="126" selected>6 bulan terakhir</option><option value="252">1 tahun terakhir</option><option value="504">2 tahun terakhir</option></select></label>
+  <label style="max-width:220px">Ayunan (swing) diambil daripada<select id="fibn"><option value="63">3 bulan terakhir</option><option value="126" selected>6 bulan terakhir</option><option value="252">1 tahun terakhir</option><option value="504">2 tahun terakhir</option><option value="1008">4 tahun terakhir</option></select></label>
   <p id="fibswing" class="mut"></p>
   <p id="fib3" class="mut"></p>
   <div style="overflow-x:auto"><table id="fibt"></table></div>
@@ -426,7 +426,7 @@ function drawWeek(col){
   if(!W||!P.W)return;
   cv.width=W*dpr;cv.height=H*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);g.font='11px "IBM Plex Mono",monospace';g.textBaseline='middle';
-  const D=P.W,start=Math.max(0,D.w.length-104),s=D.w.slice(start),PR=58,w=(W-PR)/s.length,X=k=>k*w+w/2;
+  const D=P.W,start=Math.max(0,D.w.length-209),s=D.w.slice(start),PR=58,w=(W-PR)/s.length,X=k=>k*w+w/2;
   const lo=Math.min(...s.map(x=>x.l)),hi=Math.max(...s.map(x=>x.h)),y=v=>6+(hi-v)/(hi-lo||1)*(H-12);
   for(const v of [lo,(lo+hi)/2,hi]){g.strokeStyle=col('--line');g.beginPath();g.moveTo(0,y(v));g.lineTo(W-PR,y(v));g.stroke();g.fillStyle=col('--mut');g.fillText(v.toFixed(v<1?3:2),W-PR+6,y(v))}
   s.forEach((d,k)=>{const c=col(d.c>=d.o?'--up':'--dn'),bw=Math.max(1,w*0.65);g.strokeStyle=g.fillStyle=c;g.beginPath();g.moveTo(X(k),y(d.h));g.lineTo(X(k),y(d.l));g.stroke();g.fillRect(X(k)-bw/2,y(Math.max(d.o,d.c)),bw,Math.max(1,Math.abs(y(d.o)-y(d.c))))});
@@ -784,7 +784,7 @@ function draw(){
   const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n).trim();
   const {start,end,n}=windowOf(),s=B.slice(start,end),PR=58,PH=H*0.76,w=(W-PR)/n;
   // bila di-zoom atau digerakkan, paksi harga ikut lilin yang nampak sahaja
-  const preset=off===0&&[63,126,252,504].includes(view);
+  const preset=off===0&&[63,126,252,504,1008].includes(view);
   for(const b of $('range').children)b.setAttribute('aria-pressed',off===0&&+b.dataset.n===view);
   $('zinfo').textContent=`${n} lilin: ${fmtD(s[0].t)} hingga ${fmtD(s[s.length-1].t)}`;
   const pan=$('pan');$('panwrap').hidden=B.length<=n;pan.max=B.length-n;pan.value=B.length-n-off;
